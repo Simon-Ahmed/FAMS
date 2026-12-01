@@ -57,14 +57,22 @@ Review dates will be determined according to the team's development schedule.
 
 ## 6. Git Collaboration and Branching Strategy
 
+The project uses three branches to organize development and maintain code stability.
+
+| Branch | Purpose |
+|---|---|
+| `main` | Stable version of the application |
+| `development` | Integration and testing of ongoing development work |
+| `feature` | Feature development and implementation of new functionality |
+
 - Each team member will fork the central repository into their own GitHub account.
-- Members will work on their assigned features independently.
-- Feature branches will be used for individual development when appropriate.
-- Members will commit and push their work regularly.
-- Completed work will be submitted to the central repository for code review.
-- The `development` branch will be used for integrating reviewed features.
+- Members will work on assigned features independently.
+- Feature branches will be used when necessary for isolated development.
+- Members will commit and push their changes regularly.
+- Completed work will be submitted for code review.
+- Reviewed and tested changes will be integrated into the `development` branch.
 - The `main` branch will contain the stable project version.
-- Changes will be integrated only after review and testing.
+- Code reviews will be conducted every 3–4 days before integrating significant changes.
 
 ## 7. Project Objective
 
