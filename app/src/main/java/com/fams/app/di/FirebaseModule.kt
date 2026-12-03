@@ -1,15 +1,46 @@
 package com.fams.app.di
 
+import com.fams.app.BuildConfig
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.storage.FirebaseStorage
 
 /**
  * Manual service locator — no Hilt/Dagger needed.
- * Access Firebase singletons directly via companion object.
+ * Connects to local Firebase Emulators in DEBUG builds only.
  */
 object FirebaseModule {
-    val auth: FirebaseAuth by lazy { FirebaseAuth.getInstance() }
-    val firestore: FirebaseFirestore by lazy { FirebaseFirestore.getInstance() }
-    val storage: FirebaseStorage by lazy { FirebaseStorage.getInstance() }
+    private const val EMULATOR_HOST = "192.168.8.20"
+    private const val AUTH_EMULATOR_PORT = 9099
+    private const val FIRESTORE_EMULATOR_PORT = 8081
+    private const val FUNCTIONS_EMULATOR_PORT = 5001
+
+    val auth: FirebaseAuth by lazy {
+        FirebaseAuth.getInstance().apply {
+            if (BuildConfig.DEBUG) {
+                useEmulator(EMULATOR_HOST, AUTH_EMULATOR_PORT)
+            }
+        }
+    }
+
+    val firestore: FirebaseFirestore by lazy {
+        FirebaseFirestore.getInstance().apply {
+            if (BuildConfig.DEBUG) {
+                useEmulator(EMULATOR_HOST, FIRESTORE_EMULATOR_PORT)
+            }
+        }
+    }
+
+    val functions: FirebaseFunctions by lazy {
+        FirebaseFunctions.getInstance().apply {
+            if (BuildConfig.DEBUG) {
+                useEmulator(EMULATOR_HOST, FUNCTIONS_EMULATOR_PORT)
+            }
+        }
+    }
+
+    val storage: FirebaseStorage by lazy {
+        FirebaseStorage.getInstance()
+    }
 }

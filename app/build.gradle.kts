@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.google.services)
 }
 
+
 android {
     namespace = "com.fams.app"
     compileSdk = 35
@@ -38,6 +39,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -67,6 +69,7 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
+    implementation(libs.firebase.functions)
     implementation(libs.firebase.storage)
 
     // Coroutines

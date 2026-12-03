@@ -21,8 +21,7 @@ import com.fams.app.ui.components.SelectionModeHeader
 @Composable
 fun TeachersTab(
     uiState: CoordinatorUiState,
-    viewModel: CoordinatorViewModel,
-    coordinatorEmail: String
+    viewModel: CoordinatorViewModel
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
     var isSelectionMode by remember { mutableStateOf(false) }
@@ -140,7 +139,7 @@ fun TeachersTab(
                                 }
                             }
                             Spacer(Modifier.height(16.dp))
-                            BulkImportTeachersButton(uiState, viewModel, coordinatorEmail)
+                            BulkImportTeachersButton(uiState, viewModel)
                             Spacer(Modifier.height(4.dp))
                             ExcelFormatHint(isStudent = false)
                             Spacer(Modifier.height(8.dp))
@@ -248,7 +247,6 @@ fun TeacherCard(
     onAssign: (() -> Unit)? = null
 ) {
     var expanded by remember { mutableStateOf(false) }
-    var showCredentials by remember { mutableStateOf(false) }
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -270,10 +268,6 @@ fun TeacherCard(
                                 Icon(Icons.Default.Assignment, contentDescription = "Assign subject",
                                     tint = MaterialTheme.colorScheme.primary)
                             }
-                        }
-                        IconButton(onClick = { showCredentials = true }) {
-                            Icon(Icons.Default.Key, contentDescription = "View credentials",
-                                tint = MaterialTheme.colorScheme.primary)
                         }
                         IconButton(onClick = { expanded = !expanded }) {
                             Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -300,11 +294,6 @@ fun TeacherCard(
                 }
             }
         }
-    }
-
-    if (showCredentials) {
-        CredentialsDialog(fullName = teacher.fullName, email = teacher.email,
-            password = teacher.generatedPassword, onDismiss = { showCredentials = false })
     }
 }
 
