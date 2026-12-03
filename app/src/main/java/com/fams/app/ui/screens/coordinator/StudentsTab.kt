@@ -7,11 +7,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
-import android.widget.Toast
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -27,8 +22,7 @@ import androidx.compose.foundation.verticalScroll
 @Composable
 fun StudentsTab(
     uiState: CoordinatorUiState,
-    viewModel: CoordinatorViewModel,
-    coordinatorEmail: String
+    viewModel: CoordinatorViewModel
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
     var isSelectionMode by remember { mutableStateOf(false) }
@@ -118,7 +112,7 @@ fun StudentsTab(
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
-                            BulkImportStudentsButton(uiState, viewModel, coordinatorEmail)
+                            BulkImportStudentsButton(uiState, viewModel)
                             Spacer(Modifier.height(4.dp))
                             ExcelFormatHint(isStudent = true)
                             Spacer(Modifier.height(8.dp))
@@ -207,7 +201,6 @@ fun StudentCard(
 ) {
     var expanded by remember { mutableStateOf(false) }
     var showMoveDialog by remember { mutableStateOf(false) }
-    var showCredentials by remember { mutableStateOf(false) }
     val isClassRep = student.role == UserRole.CLASS_REP
     val sectionName = sections.find { it.id == student.sectionId }?.name ?: "No section"
 
@@ -228,10 +221,6 @@ fun StudentCard(
                         color = MaterialTheme.colorScheme.primary)
                 }
                 if (!isSelectionMode) {
-                    IconButton(onClick = { showCredentials = true }) {
-                        Icon(Icons.Default.Key, contentDescription = "View credentials",
-                            tint = MaterialTheme.colorScheme.primary)
-                    }
                     IconButton(onClick = { expanded = !expanded }) {
                         Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                             contentDescription = "Expand")
@@ -270,10 +259,6 @@ fun StudentCard(
         }
     }
 
-    if (showCredentials) {
-        CredentialsDialog(fullName = student.fullName, email = student.email,
-            password = student.generatedPassword, onDismiss = { showCredentials = false })
-    }
     if (showMoveDialog) {
         MoveSectionDialog(sections = sections, currentSectionId = student.sectionId,
             onDismiss = { showMoveDialog = false },
@@ -352,67 +337,5 @@ fun MoveSectionDialog(
         },
         confirmButton = { Button(onClick = { onConfirm(selectedSectionId) }) { Text("Move") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
-
-@Composable
-fun CredentialsDialog(fullName: String, email: String, password: String, onDismiss: () -> Unit) {
-    val clipboardManager = LocalClipboardManager.current
-    val context = LocalContext.current
-
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Credentials — $fullName") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Email, null, modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(8.dp))
-                            SelectionContainer {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Email", style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(email, style = MaterialTheme.typography.bodyMedium)
-                                }
-                            }
-                            IconButton(onClick = {
-                                clipboardManager.setText(AnnotatedString(email))
-                                Toast.makeText(context, "Email copied to clipboard", Toast.LENGTH_SHORT).show()
-                            }) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy email")
-                            }
-                        }
-                        HorizontalDivider()
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Lock, null, modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(8.dp))
-                            SelectionContainer {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Password", style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(if (password.isBlank()) "Not available" else password,
-                                        style = MaterialTheme.typography.bodyMedium)
-                                }
-                            }
-                            IconButton(onClick = {
-                                if (password.isNotBlank()) {
-                                    clipboardManager.setText(AnnotatedString(password))
-                                    Toast.makeText(context, "Password copied to clipboard", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    Toast.makeText(context, "Password not available", Toast.LENGTH_SHORT).show()
-                                }
-                            }) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy password")
-                            }
-                        }
-                    }
-                }
-                Text("Share these credentials securely.", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        confirmButton = { Button(onClick = onDismiss) { Text("Close") } }
     )
 }

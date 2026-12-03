@@ -16,24 +16,25 @@ data class ImportRow(
     val specialization: String = ""
 )
 
+data class CreatedCredential(
+    val fullName: String,
+    val email: String,
+    val temporaryPassword: String
+)
+
 data class ImportResult(
     val successCount: Int,
-    val failedRows: List<String>
+    val failedRows: List<String>,
+    val createdCredentials: List<CreatedCredential> = emptyList()
 )
 
 class BulkImportRepository(
     private val userRepository: UserRepository = UserRepository()
 ) {
 
-    /**
-     * Imports students from Excel, sorts them alphabetically by full name,
-     * and auto-assigns them to sections in order (A fills first, then B, etc.)
-     */
     suspend fun importStudents(
         context: Context,
-        uri: Uri,
-        coordinatorEmail: String,
-        coordinatorPassword: String
+        uri: Uri
     ): ImportResult {
         val rows = parseExcel(context, uri, isStudent = true)
             .filter { it.fullName.isNotBlank() && it.email.isNotBlank() }
@@ -41,34 +42,38 @@ class BulkImportRepository(
 
         var success = 0
         val failed = mutableListOf<String>()
+        val credentials = mutableListOf<CreatedCredential>()
 
         rows.forEach { row ->
-            // Import with NO section — coordinator assigns sections separately
             val result = userRepository.createUser(
                 fullName = row.fullName,
                 email = row.email,
                 phone = row.phone,
                 role = UserRole.STUDENT,
                 studentId = row.studentId,
-                sectionId = "",
-                coordinatorEmail = coordinatorEmail,
-                coordinatorPassword = coordinatorPassword
+                sectionId = ""
             )
-            if (result.isSuccess) success++
-            else failed.add("${row.fullName} (${row.email}): ${result.exceptionOrNull()?.message}")
+            result.fold(
+                onSuccess = { tempPassword ->
+                    success++
+                    credentials.add(CreatedCredential(row.fullName, row.email, tempPassword))
+                },
+                onFailure = { err ->
+                    failed.add("${row.fullName} (${row.email}): ${err.message}")
+                }
+            )
         }
-        return ImportResult(success, failed)
+        return ImportResult(success, failed, credentials)
     }
 
     suspend fun importTeachers(
         context: Context,
-        uri: Uri,
-        coordinatorEmail: String,
-        coordinatorPassword: String
+        uri: Uri
     ): ImportResult {
         val rows = parseExcel(context, uri, isStudent = false)
         var success = 0
         val failed = mutableListOf<String>()
+        val credentials = mutableListOf<CreatedCredential>()
 
         rows.forEach { row ->
             if (row.fullName.isBlank() || row.email.isBlank()) {
@@ -81,14 +86,19 @@ class BulkImportRepository(
                 phone = row.phone,
                 role = UserRole.TEACHER,
                 teacherId = row.teacherId,
-                specialization = row.specialization,
-                coordinatorEmail = coordinatorEmail,
-                coordinatorPassword = coordinatorPassword
+                specialization = row.specialization
             )
-            if (result.isSuccess) success++
-            else failed.add("${row.fullName} (${row.email}): ${result.exceptionOrNull()?.message}")
+            result.fold(
+                onSuccess = { tempPassword ->
+                    success++
+                    credentials.add(CreatedCredential(row.fullName, row.email, tempPassword))
+                },
+                onFailure = { err ->
+                    failed.add("${row.fullName} (${row.email}): ${err.message}")
+                }
+            )
         }
-        return ImportResult(success, failed)
+        return ImportResult(success, failed, credentials)
     }
 
     private fun parseExcel(context: Context, uri: Uri, isStudent: Boolean): List<ImportRow> {

@@ -5,25 +5,54 @@ import com.fams.app.domain.model.User
 import com.fams.app.domain.model.UserRole
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
+
+sealed interface ProfileLookupResult {
+    data class Success(val user: User) : ProfileLookupResult
+    data object MissingProfile : ProfileLookupResult
+    data class InvalidRole(val roleValue: String?) : ProfileLookupResult
+    data class Error(val message: String) : ProfileLookupResult
+}
 
 class AuthRepository(
     private val auth: FirebaseAuth = FirebaseModule.auth,
     private val firestore: FirebaseFirestore = FirebaseModule.firestore
 ) {
 
+    fun observeAuthUid(): Flow<String?> = callbackFlow {
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            trySend(firebaseAuth.currentUser?.uid)
+        }
+        auth.addAuthStateListener(listener)
+        awaitClose { auth.removeAuthStateListener(listener) }
+    }
+
+    fun getCurrentUid(): String? = auth.currentUser?.uid
+
     suspend fun getCurrentUser(): User? {
-        val firebaseUser = auth.currentUser ?: return null
-        return fetchUserProfile(firebaseUser.uid)
+        val uid = auth.currentUser?.uid ?: return null
+        return when (val result = loadUserProfile(uid)) {
+            is ProfileLookupResult.Success -> result.user
+            else -> null
+        }
     }
 
     suspend fun signIn(email: String, password: String): Result<User> {
         return try {
             val result = auth.signInWithEmailAndPassword(email, password).await()
             val uid = result.user?.uid ?: return Result.failure(Exception("Authentication failed"))
-            val user = fetchUserProfile(uid)
-                ?: return Result.failure(Exception("User profile not found. Contact your coordinator."))
-            Result.success(user)
+            when (val profile = loadUserProfile(uid)) {
+                is ProfileLookupResult.Success -> Result.success(profile.user)
+                is ProfileLookupResult.MissingProfile ->
+                    Result.failure(Exception("User profile not found. Contact your coordinator."))
+                is ProfileLookupResult.InvalidRole ->
+                    Result.failure(Exception("Invalid user role configured. Contact your coordinator."))
+                is ProfileLookupResult.Error ->
+                    Result.failure(Exception(profile.message))
+            }
         } catch (e: Exception) {
             Result.failure(mapAuthException(e))
         }
@@ -40,25 +69,49 @@ class AuthRepository(
 
     fun signOut() = auth.signOut()
 
-    private suspend fun fetchUserProfile(uid: String): User? {
-        val doc = firestore.collection("users").document(uid).get().await()
-        if (!doc.exists()) return null
-        return User(
-            uid = uid,
-            fullName = doc.getString("fullName") ?: "",
-            email = doc.getString("email") ?: "",
-            phone = doc.getString("phone") ?: "",
-            role = when (doc.getString("role")) {
+    suspend fun loadUserProfile(uid: String): ProfileLookupResult {
+        return try {
+            val doc = firestore.collection("users").document(uid).get().await()
+            if (!doc.exists()) return ProfileLookupResult.MissingProfile
+            val roleString = doc.getString("role")
+            val role = when (roleString) {
                 "coordinator" -> UserRole.COORDINATOR
                 "teacher" -> UserRole.TEACHER
                 "class_rep" -> UserRole.CLASS_REP
-                else -> UserRole.STUDENT
-            },
-            sectionId = doc.getString("sectionId") ?: "",
-            specialization = doc.getString("specialization") ?: "",
-            studentId = doc.getString("studentId") ?: "",
-            teacherId = doc.getString("teacherId") ?: ""
-        )
+                "student" -> UserRole.STUDENT
+                else -> return ProfileLookupResult.InvalidRole(roleString)
+            }
+            ProfileLookupResult.Success(
+                User(
+                    uid = uid,
+                    fullName = doc.getString("fullName") ?: "",
+                    email = doc.getString("email") ?: "",
+                    phone = doc.getString("phone") ?: "",
+                    role = role,
+                    sectionId = doc.getString("sectionId") ?: "",
+                    specialization = doc.getString("specialization") ?: "",
+                    studentId = doc.getString("studentId") ?: "",
+                    teacherId = doc.getString("teacherId") ?: "",
+                    mustChangePassword = doc.getBoolean("mustChangePassword") ?: false
+                )
+            )
+        } catch (e: Exception) {
+            ProfileLookupResult.Error(e.message ?: "Failed to load user profile.")
+        }
+    }
+
+    suspend fun changePassword(newPassword: String): Result<Unit> {
+        val firebaseUser = auth.currentUser
+            ?: return Result.failure(Exception("You must be signed in to change your password."))
+        return try {
+            firebaseUser.updatePassword(newPassword).await()
+            firestore.collection("users").document(firebaseUser.uid)
+                .update("mustChangePassword", false)
+                .await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(Exception(e.message ?: "Failed to update password."))
+        }
     }
 
     private fun mapAuthException(e: Exception): Exception {

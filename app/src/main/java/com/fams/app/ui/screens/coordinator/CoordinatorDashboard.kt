@@ -8,7 +8,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.fams.app.di.FirebaseModule
 
 sealed class CoordinatorTab(
     val label: String,
@@ -33,7 +32,6 @@ fun CoordinatorDashboard(
     val uiState by viewModel.uiState.collectAsState()
     var selectedTab by remember { mutableStateOf<CoordinatorTab>(CoordinatorTab.Home) }
     val snackbarHostState = remember { SnackbarHostState() }
-    val coordinatorEmail = remember { FirebaseModule.auth.currentUser?.email ?: "" }
 
     LaunchedEffect(uiState.errorMessage) {
         uiState.errorMessage?.let {
@@ -62,17 +60,16 @@ fun CoordinatorDashboard(
                         }
                     }
                     Text(
-                        "You will be signed out after dismissing. Sign back in as coordinator.",
+                        "Share this temporary password securely. The user will be required to change it on first sign-in.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     viewModel.clearMessages()
-                    onSignOut()
-                }) { Text("Done — Sign me back in") }
+                }) { Text("Done") }
             }
         )
     }
@@ -126,8 +123,8 @@ fun CoordinatorDashboard(
         Box(modifier = Modifier.padding(padding)) {
             when (selectedTab) {
                 CoordinatorTab.Home       -> CoordinatorHomeTab(uiState)
-                CoordinatorTab.Students   -> StudentsTab(uiState, viewModel, coordinatorEmail)
-                CoordinatorTab.Teachers   -> TeachersTab(uiState, viewModel, coordinatorEmail)
+                CoordinatorTab.Students   -> StudentsTab(uiState, viewModel)
+                CoordinatorTab.Teachers   -> TeachersTab(uiState, viewModel)
                 CoordinatorTab.Sections   -> SectionsTab(uiState, viewModel)
                 CoordinatorTab.Attendance -> CoordinatorAttendanceTab(uiState, viewModel)
                 CoordinatorTab.Schedule   -> ScheduleScreen()

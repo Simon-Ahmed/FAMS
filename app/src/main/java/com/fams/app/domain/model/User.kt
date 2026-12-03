@@ -10,7 +10,7 @@ data class User(
     val specialization: String = "",
     val studentId: String = "",
     val teacherId: String = "",
-    val generatedPassword: String = ""  // stored so coordinator can view credentials
+    val mustChangePassword: Boolean = false
 )
 
 enum class UserRole(val value: String) {

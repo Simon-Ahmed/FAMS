@@ -3,13 +3,13 @@ package com.fams.app.data.repository
 import com.fams.app.di.FirebaseModule
 import com.fams.app.domain.model.User
 import com.fams.app.domain.model.UserRole
-import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.functions.FirebaseFunctions
 import kotlinx.coroutines.tasks.await
 
 class UserRepository(
-    private val auth: FirebaseAuth = FirebaseModule.auth,
-    private val firestore: FirebaseFirestore = FirebaseModule.firestore
+    private val firestore: FirebaseFirestore = FirebaseModule.firestore,
+    private val functions: FirebaseFunctions = FirebaseModule.functions
 ) {
 
     suspend fun getAllStudents(): Result<List<User>> {
@@ -38,44 +38,29 @@ class UserRepository(
         studentId: String = "",
         teacherId: String = "",
         specialization: String = "",
-        sectionId: String = "",
-        coordinatorEmail: String = "",
-        coordinatorPassword: String = ""
+        sectionId: String = ""
     ): Result<String> {
-        val password = generatePassword(fullName)
         return try {
-            val result = auth.createUserWithEmailAndPassword(email, password).await()
-            val uid = result.user?.uid
-                ?: return Result.failure(Exception("Failed to create account"))
-
-            // Save profile including the generated password so coordinator can view it
-            val userMap = mapOf(
-                "uid" to uid,
-                "fullName" to fullName,
-                "email" to email,
-                "phone" to phone,
+            val payload = hashMapOf(
+                "fullName" to fullName.trim(),
+                "email" to email.trim().lowercase(),
+                "phone" to phone.trim(),
                 "role" to role.value,
-                "studentId" to studentId,
-                "teacherId" to teacherId,
-                "specialization" to specialization,
-                "sectionId" to sectionId,
-                "generatedPassword" to password
+                "studentId" to studentId.trim(),
+                "teacherId" to teacherId.trim(),
+                "specialization" to specialization.trim(),
+                "sectionId" to sectionId.trim()
             )
-            firestore.collection("users").document(uid).set(userMap).await()
+            val result = functions
+                .getHttpsCallable("createUserAccount")
+                .call(payload)
+                .await()
 
-            // Sign out new user, re-sign in as coordinator
-            auth.signOut()
-            if (coordinatorEmail.isNotBlank() && coordinatorPassword.isNotBlank()) {
-                try {
-                    auth.signInWithEmailAndPassword(coordinatorEmail, coordinatorPassword).await()
-                } catch (_: Exception) {}
-            }
-            Result.success(password)
+            val data = result.getData() as? Map<*, *>
+            val tempPassword = data?.get("temporaryPassword") as? String
+                ?: return Result.failure(Exception("Temporary password was not returned by server."))
+            Result.success(tempPassword)
         } catch (e: Exception) {
-            if (coordinatorEmail.isNotBlank() && coordinatorPassword.isNotBlank()) {
-                try { auth.signInWithEmailAndPassword(coordinatorEmail, coordinatorPassword).await() }
-                catch (_: Exception) {}
-            }
             Result.failure(e)
         }
     }
@@ -104,12 +89,6 @@ class UserRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
-    fun generatePassword(fullName: String): String {
-        val namePart = fullName.replace(" ", "").take(4).lowercase()
-        val number = (1000..9999).random()
-        return "${namePart}@${number}"
-    }
-
     fun mapDocToUser(id: String, data: Map<String, Any>?): User? {
         data ?: return null
         return User(
@@ -127,7 +106,7 @@ class UserRepository(
             specialization = data["specialization"] as? String ?: "",
             studentId = data["studentId"] as? String ?: "",
             teacherId = data["teacherId"] as? String ?: "",
-            generatedPassword = data["generatedPassword"] as? String ?: ""
+            mustChangePassword = data["mustChangePassword"] as? Boolean ?: false
         )
     }
 }
