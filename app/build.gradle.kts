@@ -13,6 +13,8 @@ val localProps = Properties().apply {
 }
 val emulatorHost = localProps.getProperty("FAMS_EMULATOR_HOST")
     ?.takeIf { it.isNotBlank() } ?: "10.0.2.2"
+val useEmulator = localProps.getProperty("FAMS_USE_EMULATOR")
+    ?.trim()?.equals("true", ignoreCase = true) ?: false
 
 
 android {
@@ -26,6 +28,7 @@ android {
         versionCode = 1
         versionName = "1.0"
         buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"$emulatorHost\"")
+        buildConfigField("boolean", "USE_FIREBASE_EMULATOR", "$useEmulator")
     }
 
     buildTypes {

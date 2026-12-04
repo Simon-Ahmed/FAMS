@@ -1,0 +1,102 @@
+# FAMS Enhancement Log — Final Presentation Summary
+
+This document tracks all enhancements made to the **Freshman Academic Management System (FAMS)** on top of the baseline codebase, organized by milestone for the final project presentation.
+
+---
+
+## Milestone 1: Security, Authentication & Access Control
+**Commits:** `d3e3888`, `22cd49a`, `d2e0dee`  
+**Status:** Completed & Verified (Android Emulator + Physical Device over Firebase Local Emulator Suite)
+
+### Problem in Baseline
+- User provisioning relied on client-side hacks or lacked a secure server-side flow.
+- New accounts did not enforce changing temporary passwords on first login.
+- Session state and role routing were not centralized.
+- Firestore lacked strict role-based security rules.
+- Firebase Emulator host IP was hardcoded, making physical-device testing across machines difficult.
+
+### Enhancements Implemented
+1. **Cloud Functions Provisioning (`functions/index.js`)**
+   - Added `createUserAccount` callable Cloud Function using Firebase Admin SDK.
+   - Enforces coordinator-only authorization, validates role/email, and generates cryptographically random 12-character temporary passwords.
+2. **Centralized Session & Forced Password Change**
+   - Added `SessionViewModel.kt` to manage authenticated user state and role routing in `FAMSNavGraph.kt`.
+   - Added `ChangePasswordScreen.kt` and `mustChangePassword` flag in `User.kt` so newly provisioned users must set their own password before accessing dashboards.
+3. **Role-Based Firestore Security Rules (`firestore.rules`)**
+   - Enforced strict read/write rules across `users`, `sections`, `subjects`, `rooms`, `timeSlots`, `schedules`, `attendance`, `teacherAttendance`, `materials`, `assignments`, `submissions`, `quizzes`, `quizSessions`, `grades`, `complaints`, `announcements`, `notifications`, `chatThreads`, `notes`, `todos`, and `universityInfo`.
+4. **Configurable Emulator & Developer Setup**
+   - Made `FIREBASE_EMULATOR_HOST` configurable via `local.properties` (`app/build.gradle.kts`, `FirebaseModule.kt`, `network_security_config.xml`) and documented setup + contributors in `README.md`.
+
+### Key Files Added / Modified
+- `functions/index.js`, `functions/package.json`, `firebase.json`, `.firebaserc`
+- `firestore.rules`
+- `app/src/main/java/com/fams/app/ui/session/SessionViewModel.kt`
+- `app/src/main/java/com/fams/app/ui/screens/auth/ChangePasswordScreen.kt`
+- `app/src/main/java/com/fams/app/ui/navigation/FAMSNavGraph.kt`, `NavRoutes.kt`
+- `app/src/main/java/com/fams/app/data/repository/AuthRepository.kt`, `UserRepository.kt`, `BulkImportRepository.kt`
+- `app/src/main/java/com/fams/app/ui/screens/coordinator/BulkImportSheet.kt`, `StudentsTab.kt`, `TeachersTab.kt`, `CoordinatorViewModel.kt`
+- `app/src/main/java/com/fams/app/di/FirebaseModule.kt`, `app/build.gradle.kts`, `README.md`
+
+---
+
+## Milestone 2: UI/UX Foundation & Navigation Cleanup
+**Commit:** `274e9a4`  
+**Status:** Completed & Verified on Physical Android Phone (all 4 roles)
+
+### Problem in Baseline
+- Stat cards were duplicated across Student, Teacher, Class Rep, and Coordinator screens with inconsistent styling.
+- Navigation bars and quick-action buttons had dead/unwired actions and nested `Scaffold` layouts (causing padding/layout conflicts).
+- Notifications lacked a shared bottom-sheet component across dashboards.
+
+### Enhancements Implemented
+1. **Shared UI Components**
+   - Created `FamsStatCard` (`app/src/main/java/com/fams/app/ui/components/StatCard.kt`) and replaced duplicated stat cards across `StudentScreens.kt`, `TeacherHomeScreen.kt`, `ClassRepScreens.kt`, and `CoordinatorHomeTab.kt`.
+   - Created `NotificationsSheet` (`app/src/main/java/com/fams/app/ui/components/NotificationsSheet.kt`) for unified in-app notification viewing across Student, Teacher, and Class Rep dashboards.
+2. **Role Navigation & Layout Fixes**
+   - **Coordinator (`CoordinatorDashboard.kt`):** Organized into 5 clean bottom navigation tabs (*Home*, *Users*, *Sections*, *Attendance*, *Schedule*).
+   - **Schedule (`ScheduleScreen.kt`):** Removed nested `Scaffold` to fix layout/inset issues.
+   - **Teacher (`TeacherDashboard.kt`, `TeacherHomeScreen.kt`):** Wired `triggerQuickAction(0..3)` so all 4 Home quick-action buttons navigate directly to their target tabs/flows.
+   - **Class Rep (`ClassRepDashboard.kt`):** Exposed `ClassRepCoursesScreen` in navigation.
+   - **Student (`StudentDashboard.kt`):** Cleaned up top bar, notifications sheet trigger, and tab navigation.
+
+### Key Files Added / Modified
+- `app/src/main/java/com/fams/app/ui/components/StatCard.kt` (new)
+- `app/src/main/java/com/fams/app/ui/components/NotificationsSheet.kt` (new)
+- `app/src/main/java/com/fams/app/ui/screens/student/StudentDashboard.kt`, `StudentScreens.kt`
+- `app/src/main/java/com/fams/app/ui/screens/teacher/TeacherDashboard.kt`, `TeacherHomeScreen.kt`
+- `app/src/main/java/com/fams/app/ui/screens/classrep/ClassRepDashboard.kt`, `ClassRepScreens.kt`
+- `app/src/main/java/com/fams/app/ui/screens/coordinator/CoordinatorDashboard.kt`, `CoordinatorHomeTab.kt`, `ScheduleScreen.kt`
+
+---
+
+## Milestone 3: Academic Monitoring, Student Success & Live Firebase Integration
+**Status:** Completed & Verified on Physical Device (`fams-development`)
+
+### Problem in Baseline
+- Student Home displayed `gpa / 10` (0–10 scale) instead of a standard 4.0 GPA and had no academic standing or per-subject progress summary.
+- Coordinator Attendance tab showed only a global average and raw records, with no way to spot at-risk students (`< 75%` attendance) or send warnings.
+- `notifications` was only read by `NotificationsSheet` and `StudentNotificationsScreen`—no repository actions created notification records.
+
+### Enhancements Implemented
+1. **Shared Academic Analytics Engine (`AcademicAnalytics.kt`)**
+   - Added `AcademicAnalytics` (`scoreToLetter`, `letterToPoints`, 4.0 `calculateGpa`, `determineStanding`, `calculateAttendanceRate`, `summarizeBySubject`, `evaluateStudentRisk`, and `summarizeStudentAttendanceRisk` with a `75%` attendance threshold and `2.0` GPA warning threshold).
+2. **Student Academic Progress & Risk Alert UI (`StudentScreens.kt`)**
+   - Updated `StudentHomeScreen` to display real **4.0 GPA**, **Academic Standing** (*Dean's List*, *Good Standing*, *Academic Warning*), low-attendance/GPA risk alerts, and a **Subject Performance** breakdown (attendance % + latest grade).
+3. **Coordinator At-Risk Student Monitoring (`CoordinatorViewModel.kt`, `CoordinatorHomeTab.kt`, `CoordinatorAttendanceTab.kt`)**
+   - Added campus-wide `atRiskStudents` count on `CoordinatorHomeTab`.
+   - Added **At-Risk Students (< 75%)** list on `CoordinatorAttendanceTab` with a one-tap **Warn** action that sends an in-app attendance warning notification.
+4. **Automated In-App Notification Triggers (`AcademicRepository.kt`)**
+   - Added `createNotification`, `notifySectionStudents`, and `notifyAnnouncementAudience` so saving grades, creating assignments, posting announcements, sending chat messages, and issuing attendance warnings automatically deliver `AppNotification` records.
+5. **Centralized Firebase Support, Spark Fallback & Chat Fix**
+   - Updated `app/build.gradle.kts` and `FirebaseModule.kt` to default debug builds to the centralized `fams-development` Firebase project (with optional `FAMS_USE_EMULATOR=true` in `local.properties` for local emulator testing).
+   - Added a Spark-plan fallback in `UserRepository.kt` (secondary `FirebaseApp` Auth provisioning when Cloud Functions return `NOT_FOUND`) and updated `firestore.rules` so Coordinator user registration and Bulk Import work without requiring the Blaze plan.
+   - Fixed new chat thread creation in `AcademicRepository.sendMessage` (`SetOptions.merge()` instead of pre-write `get()`), updated `chatThreads` read rules in `firestore.rules`, and refreshed `chatThreads` in `StudentViewModel`, `TeacherViewModel`, and `ClassRepViewModel`.
+
+### Key Files Added / Modified
+- `app/src/main/java/com/fams/app/domain/analytics/AcademicAnalytics.kt` (new)
+- `app/src/main/java/com/fams/app/ui/screens/student/StudentScreens.kt`, `StudentViewModel.kt`
+- `app/src/main/java/com/fams/app/ui/screens/coordinator/CoordinatorViewModel.kt`, `CoordinatorHomeTab.kt`, `CoordinatorAttendanceTab.kt`
+- `app/src/main/java/com/fams/app/ui/screens/teacher/TeacherViewModel.kt`, `app/src/main/java/com/fams/app/ui/screens/classrep/ClassRepViewModel.kt`
+- `app/src/main/java/com/fams/app/data/repository/AcademicRepository.kt`, `UserRepository.kt`
+- `app/build.gradle.kts`, `app/src/main/java/com/fams/app/di/FirebaseModule.kt`, `firestore.rules`, `functions/.eslintrc.js`
+- `ENHANCEMENT_CHANGES.md` (new)

@@ -8,17 +8,19 @@ import com.google.firebase.storage.FirebaseStorage
 
 /**
  * Manual service locator — no Hilt/Dagger needed.
- * Connects to local Firebase Emulators in DEBUG builds only.
+ * Connects to local Firebase Emulators only when DEBUG && FAMS_USE_EMULATOR=true;
+ * defaults to the centralized Firebase project so teammates share live data.
  */
 object FirebaseModule {
     private val emulatorHost: String = BuildConfig.FIREBASE_EMULATOR_HOST
+    private val useEmulator: Boolean = BuildConfig.DEBUG && BuildConfig.USE_FIREBASE_EMULATOR
     private const val AUTH_EMULATOR_PORT = 9099
     private const val FIRESTORE_EMULATOR_PORT = 8081
     private const val FUNCTIONS_EMULATOR_PORT = 5001
 
     val auth: FirebaseAuth by lazy {
         FirebaseAuth.getInstance().apply {
-            if (BuildConfig.DEBUG) {
+            if (useEmulator) {
                 useEmulator(emulatorHost, AUTH_EMULATOR_PORT)
             }
         }
@@ -26,7 +28,7 @@ object FirebaseModule {
 
     val firestore: FirebaseFirestore by lazy {
         FirebaseFirestore.getInstance().apply {
-            if (BuildConfig.DEBUG) {
+            if (useEmulator) {
                 useEmulator(emulatorHost, FIRESTORE_EMULATOR_PORT)
             }
         }
@@ -34,7 +36,7 @@ object FirebaseModule {
 
     val functions: FirebaseFunctions by lazy {
         FirebaseFunctions.getInstance().apply {
-            if (BuildConfig.DEBUG) {
+            if (useEmulator) {
                 useEmulator(emulatorHost, FUNCTIONS_EMULATOR_PORT)
             }
         }

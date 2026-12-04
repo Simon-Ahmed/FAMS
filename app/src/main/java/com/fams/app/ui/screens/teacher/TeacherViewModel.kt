@@ -222,8 +222,16 @@ class TeacherViewModel(
             val threadId = repo.chatThreadId(user.uid, receiverId)
             val msg = ChatMessage(senderId = user.uid, senderName = user.fullName,
                 receiverId = receiverId, message = message)
-            repo.sendMessage(threadId, msg, receiverName)
-            loadMessages(receiverId)
+            repo.sendMessage(threadId, msg, receiverName).fold(
+                onSuccess = {
+                    val msgs = repo.getMessages(threadId).getOrElse { emptyList() }
+                    val threads = repo.getChatThreads(user.uid).getOrElse { _state.value.chatThreads }
+                    _state.value = _state.value.copy(messages = msgs, chatThreads = threads)
+                },
+                onFailure = { e ->
+                    _state.value = _state.value.copy(errorMessage = e.message ?: "Failed to send message")
+                }
+            )
         }
     }
 

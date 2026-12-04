@@ -3,6 +3,7 @@ package com.fams.app.data.repository
 import com.fams.app.di.FirebaseModule
 import com.fams.app.domain.model.*
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
 import java.util.*
@@ -265,6 +266,13 @@ class AcademicRepository(
                 "sectionId" to assignment.sectionId, "teacherId" to assignment.teacherId,
                 "deadline" to assignment.deadline, "createdAt" to System.currentTimeMillis()
             )).await()
+            notifySectionStudents(
+                sectionId = assignment.sectionId,
+                title = "New Assignment: ${assignment.subjectName}",
+                body = assignment.title,
+                type = "assignment",
+                referenceId = ref.id
+            )
             Result.success(ref.id)
         } catch (e: Exception) { Result.failure(e) }
     }
@@ -381,6 +389,15 @@ class AcademicRepository(
                 "recordedAt" to System.currentTimeMillis())
             if (existing.isEmpty) db.collection("grades").add(data).await()
             else db.collection("grades").document(existing.documents.first().id).set(data).await()
+            createNotification(
+                AppNotification(
+                    userId = grade.studentId,
+                    title = "Grade Recorded: ${grade.subjectName}",
+                    body = "You received $letter (${grade.value.toInt()}%)",
+                    type = "grade",
+                    referenceId = grade.subjectId
+                )
+            )
             Result.success(Unit)
         } catch (e: Exception) { Result.failure(e) }
     }
@@ -478,6 +495,7 @@ class AcademicRepository(
                 "targetRole" to announcement.targetRole,
                 "createdAt" to System.currentTimeMillis(), "replies" to emptyList<Any>()
             )).await()
+            notifyAnnouncementAudience(announcement, ref.id)
             Result.success(ref.id)
         } catch (e: Exception) { Result.failure(e) }
     }
@@ -496,6 +514,88 @@ class AcademicRepository(
     }
 
     // ── Notifications ─────────────────────────────────────────────────────────
+
+    suspend fun createNotification(notification: AppNotification): Result<Unit> {
+        if (notification.userId.isBlank()) return Result.success(Unit)
+        return try {
+            db.collection("notifications").add(mapOf(
+                "userId" to notification.userId,
+                "title" to notification.title,
+                "body" to notification.body,
+                "type" to notification.type,
+                "referenceId" to notification.referenceId,
+                "isRead" to false,
+                "createdAt" to System.currentTimeMillis()
+            )).await()
+            Result.success(Unit)
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
+    private suspend fun notifySectionStudents(
+        sectionId: String,
+        title: String,
+        body: String,
+        type: String,
+        referenceId: String
+    ) {
+        if (sectionId.isBlank()) return
+        try {
+            val students = getStudentsForSection(sectionId).getOrElse { emptyList() }
+            if (students.isEmpty()) return
+            val batch = db.batch()
+            val now = System.currentTimeMillis()
+            students.forEach { student ->
+                val ref = db.collection("notifications").document()
+                batch.set(ref, mapOf(
+                    "userId" to student.uid,
+                    "title" to title,
+                    "body" to body,
+                    "type" to type,
+                    "referenceId" to referenceId,
+                    "isRead" to false,
+                    "createdAt" to now
+                ))
+            }
+            batch.commit().await()
+        } catch (_: Exception) {
+            // Best-effort notification delivery
+        }
+    }
+
+    private suspend fun notifyAnnouncementAudience(announcement: Announcement, refId: String) {
+        try {
+            val snap = db.collection("users").get().await()
+            val target = announcement.targetRole
+            val recipients = snap.documents.mapNotNull { doc ->
+                val uid = doc.id
+                if (uid == announcement.authorId) return@mapNotNull null
+                val role = doc.getString("role") ?: ""
+                val sectionId = doc.getString("sectionId") ?: ""
+                val matches = target == "all" || target == role || target == sectionId
+                if (matches) uid else null
+            }
+            if (recipients.isEmpty()) return
+            val now = System.currentTimeMillis()
+            recipients.chunked(400).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { uid ->
+                    val ref = db.collection("notifications").document()
+                    batch.set(ref, mapOf(
+                        "userId" to uid,
+                        "title" to announcement.title,
+                        "body" to "Posted by ${announcement.authorName}",
+                        "type" to "announcement",
+                        "referenceId" to refId,
+                        "isRead" to false,
+                        "createdAt" to now
+                    ))
+                }
+                batch.commit().await()
+            }
+        } catch (_: Exception) {
+            // Best-effort notification delivery
+        }
+    }
 
     suspend fun getNotifications(userId: String): Result<List<AppNotification>> {
         return try {
@@ -553,20 +653,38 @@ class AcademicRepository(
     suspend fun sendMessage(threadId: String, message: ChatMessage, otherUserName: String): Result<Unit> {
         return try {
             val threadRef = db.collection("chatThreads").document(threadId)
-            val threadDoc = threadRef.get().await()
-            if (!threadDoc.exists()) {
-                threadRef.set(mapOf("participantIds" to listOf(message.senderId, message.receiverId),
-                    "participantNames" to mapOf(message.senderId to message.senderName,
-                        message.receiverId to otherUserName),
-                    "lastMessage" to message.message, "lastMessageAt" to System.currentTimeMillis())).await()
-            } else {
-                threadRef.update(mapOf("lastMessage" to message.message,
-                    "lastMessageAt" to System.currentTimeMillis())).await()
-            }
-            threadRef.collection("messages").add(mapOf("senderId" to message.senderId,
-                "senderName" to message.senderName, "receiverId" to message.receiverId,
-                "message" to message.message, "timestamp" to System.currentTimeMillis(),
-                "isRead" to false)).await()
+            val now = System.currentTimeMillis()
+            threadRef.set(
+                mapOf(
+                    "participantIds" to listOf(message.senderId, message.receiverId),
+                    "participantNames" to mapOf(
+                        message.senderId to message.senderName,
+                        message.receiverId to otherUserName
+                    ),
+                    "lastMessage" to message.message,
+                    "lastMessageAt" to now
+                ),
+                SetOptions.merge()
+            ).await()
+            threadRef.collection("messages").add(
+                mapOf(
+                    "senderId" to message.senderId,
+                    "senderName" to message.senderName,
+                    "receiverId" to message.receiverId,
+                    "message" to message.message,
+                    "timestamp" to now,
+                    "isRead" to false
+                )
+            ).await()
+            createNotification(
+                AppNotification(
+                    userId = message.receiverId,
+                    title = "New message from ${message.senderName}",
+                    body = message.message,
+                    type = "chat",
+                    referenceId = threadId
+                )
+            )
             Result.success(Unit)
         } catch (e: Exception) { Result.failure(e) }
     }

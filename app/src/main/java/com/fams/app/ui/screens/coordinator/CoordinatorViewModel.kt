@@ -12,7 +12,11 @@ import com.fams.app.data.repository.CreatedCredential
 import com.fams.app.data.repository.ScheduleDataRepository
 import com.fams.app.data.repository.SectionRepository
 import com.fams.app.data.repository.UserRepository
+import com.fams.app.domain.analytics.AcademicAnalytics
+import com.fams.app.domain.analytics.StudentRiskSummary
+import com.fams.app.domain.model.AppNotification
 import com.fams.app.domain.model.AttendanceRecord
+import com.fams.app.domain.model.AttendanceStatus
 import com.fams.app.domain.model.Section
 import com.fams.app.domain.model.Subject
 import com.fams.app.domain.model.TeacherAttendanceRecord
@@ -47,6 +51,7 @@ data class CoordinatorUiState(
     val scheduleStatus: String = "Not Published",
     val pendingComplaints: Int = 0,
     val attendanceRate: Float = 0f,
+    val atRiskStudents: List<StudentRiskSummary> = emptyList(),
     val maxStudentsPerSection: Int = 30,
     // Filter State
     val searchQuery: String = "",
@@ -87,13 +92,27 @@ class CoordinatorViewModel(
                 snap?.size() ?: 0
             } catch (_: Exception) { 0 }
 
-            val attendanceRate = try {
+            val allAttendanceRecords = try {
                 val snap = firestore?.collection("attendance")?.get()?.await()
-                if (snap == null || snap.isEmpty) 0f else {
-                    val present = snap.documents.count { it.getString("status") == "present" }
-                    (present.toFloat() / snap.size()) * 100f
-                }
-            } catch (_: Exception) { 0f }
+                snap?.documents?.map { doc ->
+                    AttendanceRecord(
+                        id = doc.id,
+                        studentId = doc.getString("studentId") ?: "",
+                        studentName = doc.getString("studentName") ?: "",
+                        teacherId = doc.getString("teacherId") ?: "",
+                        sectionId = doc.getString("sectionId") ?: "",
+                        subjectId = doc.getString("subjectId") ?: "",
+                        subjectName = doc.getString("subjectName") ?: "",
+                        date = doc.getString("date") ?: "",
+                        status = AttendanceStatus.from(doc.getString("status") ?: ""),
+                        sessionId = doc.getString("sessionId") ?: ""
+                    )
+                } ?: emptyList()
+            } catch (_: Exception) { emptyList() }
+
+            val attendanceRate = AcademicAnalytics.calculateAttendanceRate(allAttendanceRecords)
+            val atRiskStudents = AcademicAnalytics.summarizeStudentAttendanceRisk(allAttendanceRecords)
+                .filter { it.isAtRisk }
 
             val maxStudentsPerSection = try {
                 val doc = firestore?.collection("config")?.document("sections")?.get()?.await()
@@ -109,6 +128,7 @@ class CoordinatorViewModel(
                 scheduleStatus = scheduleStatus,
                 pendingComplaints = pendingComplaints,
                 attendanceRate = attendanceRate,
+                atRiskStudents = atRiskStudents,
                 maxStudentsPerSection = maxStudentsPerSection,
                 isLoading = false
             )
@@ -126,6 +146,32 @@ class CoordinatorViewModel(
     fun updateAttendanceDate(date: String) {
         _uiState.value = _uiState.value.copy(attendanceDate = date)
         loadAttendanceSummary()
+    }
+
+    fun sendAtRiskWarning(student: StudentRiskSummary) {
+        viewModelScope.launch {
+            val result = academicRepository.createNotification(
+                AppNotification(
+                    userId = student.studentId,
+                    title = "Attendance Warning",
+                    body = "Your attendance is ${student.attendanceRate.toInt()}% (${student.presentCount}/${student.totalSessions}), which is below the 75% requirement.",
+                    type = "attendance_warning",
+                    referenceId = student.sectionId
+                )
+            )
+            result.fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(
+                        successMessage = "Attendance warning sent to ${student.studentName}"
+                    )
+                },
+                onFailure = { e ->
+                    _uiState.value = _uiState.value.copy(
+                        errorMessage = e.message ?: "Failed to send warning"
+                    )
+                }
+            )
+        }
     }
 
     fun loadAttendanceSummary() {

@@ -172,6 +172,46 @@ fun CoordinatorHomeTab(uiState: CoordinatorUiState) {
             }
         }
 
+        // At-risk students card
+        val atRiskCount = uiState.atRiskStudents.size
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = if (atRiskCount > 0)
+                    MaterialTheme.colorScheme.errorContainer
+                else MaterialTheme.colorScheme.surfaceVariant
+            )
+        ) {
+            Row(
+                modifier = Modifier.padding(16.dp).fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Default.Warning, null,
+                        tint = if (atRiskCount > 0)
+                            MaterialTheme.colorScheme.onErrorContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column {
+                        Text("At-Risk Students (< 75% Attendance)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (atRiskCount > 0)
+                                MaterialTheme.colorScheme.onErrorContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(atRiskCount.toString(),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = if (atRiskCount > 0)
+                                MaterialTheme.colorScheme.onErrorContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (atRiskCount > 0) {
+                    Badge { Text(atRiskCount.toString()) }
+                }
+            }
+        }
+
         // Section fill overview
         if (uiState.sections.isNotEmpty()) {
             HorizontalDivider()

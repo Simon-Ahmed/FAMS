@@ -19,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.fams.app.domain.analytics.AcademicAnalytics
+import com.fams.app.domain.analytics.StudentRiskSummary
 import com.fams.app.domain.model.AttendanceRecord
 import com.fams.app.domain.model.AttendanceStatus
 import com.fams.app.domain.model.TeacherAttendanceRecord
@@ -154,6 +156,21 @@ fun CoordinatorAttendanceTab(uiState: CoordinatorUiState, viewModel: Coordinator
             }
         }
 
+        val atRiskStudents = remember(uiState.attendanceRecords) {
+            AcademicAnalytics.summarizeStudentAttendanceRisk(uiState.attendanceRecords)
+                .filter { it.isAtRisk }
+        }
+
+        if (atRiskStudents.isNotEmpty()) {
+            Text("At-Risk Students (< 75%)", style = MaterialTheme.typography.titleMedium)
+            atRiskStudents.forEach { student ->
+                AtRiskStudentRow(
+                    student = student,
+                    onWarn = { viewModel.sendAtRiskWarning(student) }
+                )
+            }
+        }
+
         Text("Student Records", style = MaterialTheme.typography.titleMedium)
         if (uiState.attendanceLoading) {
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -198,6 +215,42 @@ private fun RowScope.SummaryCard(
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
             Text(value, style = MaterialTheme.typography.headlineSmall)
             Text(title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun AtRiskStudentRow(student: StudentRiskSummary, onWarn: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp).fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                Icons.Default.Warning,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    student.studentName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+                Text(
+                    "${student.attendanceRate.toInt()}% (${student.presentCount}/${student.totalSessions} present)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+            OutlinedButton(onClick = onWarn) {
+                Text("Warn")
+            }
         }
     }
 }

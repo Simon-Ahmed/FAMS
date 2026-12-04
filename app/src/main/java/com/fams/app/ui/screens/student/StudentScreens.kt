@@ -13,6 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.fams.app.domain.analytics.AcademicAnalytics
+import com.fams.app.domain.analytics.AcademicStanding
 import com.fams.app.domain.model.*
 import com.fams.app.ui.components.FamsStatCard
 import java.text.SimpleDateFormat
@@ -22,11 +24,9 @@ import java.util.*
 
 @Composable
 fun StudentHomeScreen(state: StudentUiState, viewModel: StudentViewModel) {
-    val gpa = if (state.grades.isEmpty()) 0.0
-              else state.grades.map { it.value }.average()
-    val attendanceRate = if (state.attendanceRecords.isEmpty()) 0f
-        else state.attendanceRecords.count { it.status == AttendanceStatus.PRESENT }.toFloat() /
-             state.attendanceRecords.size * 100f
+    val riskAlert = AcademicAnalytics.evaluateStudentRisk(state.grades, state.attendanceRecords)
+    val subjectSummaries = AcademicAnalytics.summarizeBySubject(state.grades, state.attendanceRecords)
+    val attendanceRate = riskAlert.overallAttendanceRate ?: 0f
     val upcoming = state.assignments.filter { it.deadline > System.currentTimeMillis() }
         .sortedBy { it.deadline }
 
@@ -50,8 +50,113 @@ fun StudentHomeScreen(state: StudentUiState, viewModel: StudentViewModel) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FamsStatCard(Modifier.weight(1f), Icons.Default.Assignment, "Pending",
                     upcoming.size.toString(), MaterialTheme.colorScheme.tertiaryContainer)
-                FamsStatCard(Modifier.weight(1f), Icons.Default.Grade, "GPA",
-                    String.format("%.1f", gpa / 10), MaterialTheme.colorScheme.surfaceVariant)
+                FamsStatCard(Modifier.weight(1f), Icons.Default.Grade, "GPA (4.0)",
+                    riskAlert.gpa?.let { String.format("%.2f", it) } ?: "--",
+                    MaterialTheme.colorScheme.surfaceVariant)
+            }
+        }
+
+        item {
+            val containerColor = when {
+                riskAlert.isAtRisk -> MaterialTheme.colorScheme.errorContainer
+                riskAlert.standing == AcademicStanding.DEANS_LIST -> MaterialTheme.colorScheme.primaryContainer
+                else -> MaterialTheme.colorScheme.surfaceVariant
+            }
+            val contentColor = when {
+                riskAlert.isAtRisk -> MaterialTheme.colorScheme.onErrorContainer
+                riskAlert.standing == AcademicStanding.DEANS_LIST -> MaterialTheme.colorScheme.onPrimaryContainer
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = containerColor)
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (riskAlert.isAtRisk) Icons.Default.Warning else Icons.Default.School,
+                        contentDescription = null,
+                        tint = contentColor
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Academic Standing: ${riskAlert.standing.label}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = contentColor
+                        )
+                        if (riskAlert.isAtRisk) {
+                            val reasons = buildList {
+                                if (riskAlert.overallAttendanceRate != null &&
+                                    riskAlert.overallAttendanceRate < AcademicAnalytics.ATTENDANCE_RISK_THRESHOLD) {
+                                    add("Overall attendance is ${riskAlert.overallAttendanceRate.toInt()}% (below 75%)")
+                                }
+                                if (riskAlert.standing == AcademicStanding.ACADEMIC_WARNING) {
+                                    add("GPA is below 2.00")
+                                }
+                                if (riskAlert.lowAttendanceSubjects.isNotEmpty()) {
+                                    add("Low attendance in ${riskAlert.lowAttendanceSubjects.joinToString { it.subjectName }}")
+                                }
+                            }
+                            Text(
+                                text = reasons.joinToString(" • "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = contentColor
+                            )
+                        } else {
+                            Text(
+                                text = "Attendance and academic standing are on track.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = contentColor
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (subjectSummaries.isNotEmpty()) {
+            item { Text("Subject Performance", style = MaterialTheme.typography.titleMedium) }
+            items(subjectSummaries) { subj ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.padding(12.dp).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(subj.subjectName, style = MaterialTheme.typography.titleSmall)
+                            val attText = subj.attendanceRate?.let {
+                                "Attendance: ${it.toInt()}% (${subj.attendedCount}/${subj.totalSessions})"
+                            } ?: "No attendance yet"
+                            Text(
+                                text = attText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (subj.attendanceRate != null &&
+                                    subj.attendanceRate < AcademicAnalytics.ATTENDANCE_RISK_THRESHOLD)
+                                    MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (subj.latestGrade != null) {
+                            val letter = subj.latestGrade.letterGrade.ifBlank {
+                                AcademicAnalytics.scoreToLetter(subj.latestGrade.value)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(letter, style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.primary)
+                                Text("${subj.latestGrade.value.toInt()}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } else {
+                            Text("--", style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
         }
 
