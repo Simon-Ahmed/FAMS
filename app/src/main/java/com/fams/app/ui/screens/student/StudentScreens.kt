@@ -1,5 +1,8 @@
 package com.fams.app.ui.screens.student
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,11 +15,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.fams.app.data.export.ReportExporter
 import com.fams.app.domain.analytics.AcademicAnalytics
 import com.fams.app.domain.analytics.AcademicStanding
 import com.fams.app.domain.model.*
 import com.fams.app.ui.components.FamsStatCard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -24,11 +32,36 @@ import java.util.*
 
 @Composable
 fun StudentHomeScreen(state: StudentUiState, viewModel: StudentViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val riskAlert = AcademicAnalytics.evaluateStudentRisk(state.grades, state.attendanceRecords)
     val subjectSummaries = AcademicAnalytics.summarizeBySubject(state.grades, state.attendanceRecords)
     val attendanceRate = riskAlert.overallAttendanceRate ?: 0f
     val upcoming = state.assignments.filter { it.deadline > System.currentTimeMillis() }
         .sortedBy { it.deadline }
+
+    val pdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { stream ->
+                        ReportExporter.exportStudentTranscriptPdf(
+                            outputStream = stream,
+                            student = state.currentUser,
+                            grades = state.grades,
+                            attendance = state.attendanceRecords
+                        )
+                    } ?: error("Unable to open destination file.")
+                }
+            }
+            val msg = if (result.isSuccess) "Transcript PDF saved"
+            else "Export failed: ${result.exceptionOrNull()?.message}"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
@@ -118,7 +151,23 @@ fun StudentHomeScreen(state: StudentUiState, viewModel: StudentViewModel) {
         }
 
         if (subjectSummaries.isNotEmpty()) {
-            item { Text("Subject Performance", style = MaterialTheme.typography.titleMedium) }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Subject Performance", style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = {
+                        val date = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+                        pdfLauncher.launch("FAMS_Transcript_$date.pdf")
+                    }) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Export PDF")
+                    }
+                }
+            }
             items(subjectSummaries) { subj ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(

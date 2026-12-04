@@ -1,5 +1,8 @@
 package com.fams.app.ui.screens.coordinator
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -11,19 +14,29 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.fams.app.data.export.ReportExporter
 import com.fams.app.domain.analytics.AcademicAnalytics
 import com.fams.app.domain.analytics.StudentRiskSummary
 import com.fams.app.domain.model.AttendanceRecord
 import com.fams.app.domain.model.AttendanceStatus
 import com.fams.app.domain.model.TeacherAttendanceRecord
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.foundation.layout.RowScope
 
 @Composable
@@ -35,6 +48,56 @@ fun CoordinatorAttendanceTab(uiState: CoordinatorUiState, viewModel: Coordinator
     }
 
     var sectionMenuExpanded by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val pdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { stream ->
+                        ReportExporter.exportAttendancePdf(
+                            outputStream = stream,
+                            sectionLabel = selectedSectionName,
+                            dateLabel = uiState.attendanceDate,
+                            records = uiState.attendanceRecords
+                        )
+                    } ?: error("Unable to open destination file.")
+                }
+            }
+            val msg = if (result.isSuccess) "Attendance PDF saved"
+            else "Export failed: ${result.exceptionOrNull()?.message}"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val excelLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+    ) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { stream ->
+                        ReportExporter.exportAttendanceExcel(
+                            outputStream = stream,
+                            sectionLabel = selectedSectionName,
+                            dateLabel = uiState.attendanceDate,
+                            records = uiState.attendanceRecords
+                        )
+                    } ?: error("Unable to open destination file.")
+                }
+            }
+            val msg = if (result.isSuccess) "Attendance Excel (.xlsx) saved"
+            else "Export failed: ${result.exceptionOrNull()?.message}"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -95,12 +158,39 @@ fun CoordinatorAttendanceTab(uiState: CoordinatorUiState, viewModel: Coordinator
                     )
                 }
 
-                Button(
-                    onClick = viewModel::loadAttendanceSummary,
-                    enabled = !uiState.attendanceLoading,
-                    modifier = Modifier.align(Alignment.End)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(if (uiState.attendanceLoading) "Refreshing..." else "Refresh")
+                    OutlinedButton(
+                        onClick = {
+                            val date = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+                            pdfLauncher.launch("FAMS_Attendance_$date.pdf")
+                        },
+                        enabled = uiState.attendanceRecords.isNotEmpty()
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("PDF")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val date = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+                            excelLauncher.launch("FAMS_Attendance_$date.xlsx")
+                        },
+                        enabled = uiState.attendanceRecords.isNotEmpty()
+                    ) {
+                        Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Excel")
+                    }
+                    Button(
+                        onClick = viewModel::loadAttendanceSummary,
+                        enabled = !uiState.attendanceLoading
+                    ) {
+                        Text(if (uiState.attendanceLoading) "Refreshing..." else "Refresh")
+                    }
                 }
             }
         }

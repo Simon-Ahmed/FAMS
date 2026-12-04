@@ -100,3 +100,25 @@ This document tracks all enhancements made to the **Freshman Academic Management
 - `app/src/main/java/com/fams/app/data/repository/AcademicRepository.kt`, `UserRepository.kt`
 - `app/build.gradle.kts`, `app/src/main/java/com/fams/app/di/FirebaseModule.kt`, `firestore.rules`, `functions/.eslintrc.js`
 - `ENHANCEMENT_CHANGES.md` (new)
+
+---
+
+## Milestone 4: PDF & Excel Academic Reports
+**Status:** Implemented on `development` (pending commit/push)
+
+### Problem in Baseline
+- `iTextG` and `Apache POI` were declared in `app/build.gradle.kts`, but only Excel import existed (`BulkImportRepository`); students and coordinators could not export transcripts or attendance reports.
+
+### Enhancements Implemented
+1. **Shared Report Exporter (`ReportExporter.kt`)**
+   - Added `exportStudentTranscriptPdf` (iTextG) generating formatted PDF transcripts with 4.0 GPA, Academic Standing, overall attendance, and per-subject grades/attendance.
+   - Added `exportAttendancePdf` (iTextG) and `exportAttendanceExcel` (Apache POI `.xlsx` with `Summary` and `Records` sheets) including per-student `< 75%` at-risk flags.
+2. **Student Transcript PDF Export (`StudentScreens.kt`)**
+   - Added an **Export PDF** action in `StudentHomeScreen` using Android Storage Access Framework (`CreateDocument("application/pdf")`) with zero extra storage permissions.
+3. **Coordinator Attendance PDF & Excel Export (`CoordinatorAttendanceTab.kt`)**
+   - Added **PDF** and **Excel** export buttons in the Attendance Monitoring filter card to export filtered attendance summaries and at-risk reports.
+
+### Key Files Added / Modified
+- `app/src/main/java/com/fams/app/data/export/ReportExporter.kt` (new)
+- `app/src/main/java/com/fams/app/ui/screens/student/StudentScreens.kt`
+- `app/src/main/java/com/fams/app/ui/screens/coordinator/CoordinatorAttendanceTab.kt`
