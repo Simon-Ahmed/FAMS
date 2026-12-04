@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.fams.app.domain.model.AppNotification
 import com.fams.app.domain.model.ScheduleEntry
+import com.fams.app.ui.components.FamsStatCard
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -39,19 +40,19 @@ fun TeacherHomeScreen(
         // Stat cards
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TeacherStatCard(Modifier.weight(1f), Icons.Default.Today,
+                FamsStatCard(Modifier.weight(1f), Icons.Default.Today,
                     "Today's Classes", state.todayClasses.size.toString(),
                     MaterialTheme.colorScheme.primaryContainer)
-                TeacherStatCard(Modifier.weight(1f), Icons.Default.Assignment,
+                FamsStatCard(Modifier.weight(1f), Icons.Default.Assignment,
                     "Pending Grading", pendingGrading.toString(),
                     MaterialTheme.colorScheme.secondaryContainer)
             }
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TeacherStatCard(Modifier.weight(1f), Icons.Default.Quiz,
+                FamsStatCard(Modifier.weight(1f), Icons.Default.Quiz,
                     "Active Quizzes", state.quizzes.count { it.isAvailable }.toString(),
                     MaterialTheme.colorScheme.tertiaryContainer)
-                TeacherStatCard(Modifier.weight(1f), Icons.Default.Notifications,
+                FamsStatCard(Modifier.weight(1f), Icons.Default.Notifications,
                     "Notifications", unreadNotifs.toString(),
                     MaterialTheme.colorScheme.surfaceVariant)
             }
@@ -79,10 +80,18 @@ fun TeacherHomeScreen(
             Text("Quick Actions", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QuickActionButton(Modifier.weight(1f), Icons.Default.HowToReg, "Attendance") {}
-                QuickActionButton(Modifier.weight(1f), Icons.Default.Upload, "Material") {}
-                QuickActionButton(Modifier.weight(1f), Icons.Default.Assignment, "Assignment") {}
-                QuickActionButton(Modifier.weight(1f), Icons.Default.Quiz, "Quiz") {}
+                QuickActionButton(Modifier.weight(1f), Icons.Default.HowToReg, "Attendance") {
+                    viewModel.triggerQuickAction(0)
+                }
+                QuickActionButton(Modifier.weight(1f), Icons.Default.Upload, "Material") {
+                    viewModel.triggerQuickAction(1)
+                }
+                QuickActionButton(Modifier.weight(1f), Icons.Default.Assignment, "Assignment") {
+                    viewModel.triggerQuickAction(2)
+                }
+                QuickActionButton(Modifier.weight(1f), Icons.Default.Quiz, "Quiz") {
+                    viewModel.triggerQuickAction(3)
+                }
             }
         }
 
@@ -90,20 +99,6 @@ fun TeacherHomeScreen(
         item { Text("Recent Notifications", style = MaterialTheme.typography.titleMedium) }
         items(state.notifications.take(5)) { notif ->
             NotificationCard(notif, onMarkRead = { viewModel.markNotificationRead(notif.id) })
-        }
-    }
-}
-
-@Composable
-fun TeacherStatCard(modifier: Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String, value: String, color: androidx.compose.ui.graphics.Color) {
-    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = color)) {
-        Column(modifier = Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(icon, null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(value, style = MaterialTheme.typography.titleLarge)
-            Text(label, style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

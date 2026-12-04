@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.fams.app.domain.model.*
+import com.fams.app.ui.components.FamsStatCard
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -38,18 +39,18 @@ fun ClassRepHomeScreen(state: ClassRepUiState, viewModel: ClassRepViewModel) {
 
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                RepStatCard(Modifier.weight(1f), Icons.Default.Today, "Today's Classes",
+                FamsStatCard(Modifier.weight(1f), Icons.Default.Today, "Today's Classes",
                     state.todayClasses.size.toString(), MaterialTheme.colorScheme.primaryContainer)
-                RepStatCard(Modifier.weight(1f), Icons.Default.HowToReg, "Marked",
+                FamsStatCard(Modifier.weight(1f), Icons.Default.HowToReg, "Marked",
                     todayTeacherAtt.size.toString(), MaterialTheme.colorScheme.secondaryContainer)
             }
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                RepStatCard(Modifier.weight(1f), Icons.Default.Warning, "Pending",
+                FamsStatCard(Modifier.weight(1f), Icons.Default.Warning, "Pending",
                     pendingClasses.size.toString(),
                     if (pendingClasses.isNotEmpty()) MaterialTheme.colorScheme.errorContainer
                     else MaterialTheme.colorScheme.tertiaryContainer)
-                RepStatCard(Modifier.weight(1f), Icons.Default.Campaign, "Announcements",
+                FamsStatCard(Modifier.weight(1f), Icons.Default.Campaign, "Announcements",
                     state.announcements.size.toString(), MaterialTheme.colorScheme.surfaceVariant)
             }
         }
@@ -92,20 +93,6 @@ fun ClassRepHomeScreen(state: ClassRepUiState, viewModel: ClassRepViewModel) {
                         color = MaterialTheme.colorScheme.primary)
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun RepStatCard(modifier: Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String, value: String, color: androidx.compose.ui.graphics.Color) {
-    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = color)) {
-        Column(modifier = Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(icon, null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(value, style = MaterialTheme.typography.titleLarge)
-            Text(label, style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

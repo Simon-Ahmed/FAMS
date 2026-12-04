@@ -10,8 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.fams.app.ui.components.FamsStatCard
 
 @Composable
 fun CoordinatorHomeTab(uiState: CoordinatorUiState) {
@@ -34,15 +34,15 @@ fun CoordinatorHomeTab(uiState: CoordinatorUiState) {
 
         // Main stats grid
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard(Modifier.weight(1f), Icons.Default.People, "Students", totalStudents.toString(),
+            FamsStatCard(Modifier.weight(1f), Icons.Default.People, "Students", totalStudents.toString(),
                 MaterialTheme.colorScheme.primaryContainer)
-            StatCard(Modifier.weight(1f), Icons.Default.School, "Teachers", totalTeachers.toString(),
+            FamsStatCard(Modifier.weight(1f), Icons.Default.School, "Teachers", totalTeachers.toString(),
                 MaterialTheme.colorScheme.secondaryContainer)
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard(Modifier.weight(1f), Icons.Default.GridView, "Sections", totalSections.toString(),
+            FamsStatCard(Modifier.weight(1f), Icons.Default.GridView, "Sections", totalSections.toString(),
                 MaterialTheme.colorScheme.tertiaryContainer)
-            StatCard(Modifier.weight(1f), Icons.Default.SupervisorAccount, "Class Reps", classReps.toString(),
+            FamsStatCard(Modifier.weight(1f), Icons.Default.SupervisorAccount, "Class Reps", classReps.toString(),
                 MaterialTheme.colorScheme.surfaceVariant)
         }
 
@@ -202,31 +202,6 @@ fun CoordinatorHomeTab(uiState: CoordinatorUiState) {
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-        }
-    }
-}
-
-@Composable
-fun StatCard(
-    modifier: Modifier = Modifier,
-    icon: ImageVector,
-    label: String,
-    value: String,
-    containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primaryContainer
-) {
-    Card(modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = containerColor)) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(imageVector = icon, contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(28.dp))
-            Text(text = value, style = MaterialTheme.typography.headlineMedium)
-            Text(text = label, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
