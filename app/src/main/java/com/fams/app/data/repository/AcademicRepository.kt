@@ -5,6 +5,7 @@ import com.fams.app.domain.model.*
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.tasks.await
+import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -82,11 +83,35 @@ class AcademicRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
+    private fun attendanceDocId(
+        studentId: String,
+        sectionId: String,
+        subjectId: String,
+        date: String
+    ): String = "${studentId}_${sectionId}_${subjectId}_${date}"
+        .replace(Regex("[^A-Za-z0-9_-]"), "_")
+
     suspend fun submitAttendance(records: List<AttendanceRecord>): Result<Unit> {
+        if (records.isEmpty()) return Result.success(Unit)
         return try {
+            val first = records.first()
+            val existing = db.collection("attendance")
+                .whereEqualTo("sectionId", first.sectionId)
+                .whereEqualTo("subjectId", first.subjectId)
+                .whereEqualTo("date", first.date)
+                .limit(1)
+                .get()
+                .await()
+            if (!existing.isEmpty) {
+                return Result.failure(
+                    Exception("Attendance already submitted for ${first.subjectName} on ${first.date}.")
+                )
+            }
+
             val batch = db.batch()
             records.forEach { r ->
-                val ref = db.collection("attendance").document()
+                val docId = attendanceDocId(r.studentId, r.sectionId, r.subjectId, r.date)
+                val ref = db.collection("attendance").document(docId)
                 batch.set(ref, mapOf(
                     "studentId" to r.studentId, "studentName" to r.studentName,
                     "teacherId" to r.teacherId, "sectionId" to r.sectionId,
@@ -96,6 +121,129 @@ class AcademicRepository(
             }
             batch.commit().await()
             Result.success(Unit)
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
+    suspend fun createAttendanceSession(
+        teacherId: String,
+        teacherName: String,
+        sectionId: String,
+        subjectId: String,
+        subjectName: String,
+        durationMinutes: Int = 15
+    ): Result<AttendanceSession> {
+        return try {
+            val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+            val rng = SecureRandom()
+            val code = buildString { repeat(6) { append(chars[rng.nextInt(chars.length)]) } }
+            val now = System.currentTimeMillis()
+            val expiresAt = now + durationMinutes * 60_000L
+            val date = today()
+            val ref = db.collection("attendanceSessions").document()
+            val data = mapOf(
+                "code" to code,
+                "teacherId" to teacherId,
+                "teacherName" to teacherName,
+                "sectionId" to sectionId,
+                "subjectId" to subjectId,
+                "subjectName" to subjectName,
+                "date" to date,
+                "createdAt" to now,
+                "expiresAt" to expiresAt,
+                "isActive" to true
+            )
+            ref.set(data).await()
+            Result.success(
+                AttendanceSession(
+                    id = ref.id,
+                    code = code,
+                    teacherId = teacherId,
+                    teacherName = teacherName,
+                    sectionId = sectionId,
+                    subjectId = subjectId,
+                    subjectName = subjectName,
+                    date = date,
+                    createdAt = now,
+                    expiresAt = expiresAt,
+                    isActive = true
+                )
+            )
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
+    suspend fun closeAttendanceSession(sessionId: String): Result<Unit> {
+        if (sessionId.isBlank()) return Result.success(Unit)
+        return try {
+            db.collection("attendanceSessions").document(sessionId)
+                .update("isActive", false).await()
+            Result.success(Unit)
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
+    suspend fun checkInWithQrCode(rawInput: String, student: User): Result<AttendanceRecord> {
+        val cleanCode = rawInput.trim()
+            .removePrefix("FAMS_ATT:")
+            .trim()
+            .uppercase()
+        if (cleanCode.isBlank()) {
+            return Result.failure(Exception("Enter a valid attendance session code."))
+        }
+        return try {
+            val snap = db.collection("attendanceSessions")
+                .whereEqualTo("code", cleanCode)
+                .whereEqualTo("isActive", true)
+                .get()
+                .await()
+            val doc = snap.documents.maxByOrNull { it.getLong("createdAt") ?: 0L }
+                ?: return Result.failure(Exception("Active attendance session not found for code $cleanCode."))
+
+            val expiresAt = doc.getLong("expiresAt") ?: 0L
+            if (System.currentTimeMillis() > expiresAt) {
+                return Result.failure(Exception("This attendance session has expired."))
+            }
+
+            val sectionId = doc.getString("sectionId") ?: ""
+            if (sectionId.isNotBlank() && student.sectionId.isNotBlank() && sectionId != student.sectionId) {
+                return Result.failure(Exception("This session belongs to a different section."))
+            }
+
+            val subjectId = doc.getString("subjectId") ?: ""
+            val subjectName = doc.getString("subjectName") ?: ""
+            val teacherId = doc.getString("teacherId") ?: ""
+            val date = doc.getString("date") ?: today()
+            val docId = attendanceDocId(student.uid, sectionId, subjectId, date)
+            val attRef = db.collection("attendance").document(docId)
+            val existing = attRef.get().await()
+            if (existing.exists()) {
+                return Result.failure(Exception("Attendance already recorded for $subjectName on $date."))
+            }
+
+            val record = AttendanceRecord(
+                id = docId,
+                studentId = student.uid,
+                studentName = student.fullName,
+                teacherId = teacherId,
+                sectionId = sectionId,
+                subjectId = subjectId,
+                subjectName = subjectName,
+                date = date,
+                status = AttendanceStatus.PRESENT,
+                sessionId = doc.id
+            )
+            attRef.set(
+                mapOf(
+                    "studentId" to record.studentId,
+                    "studentName" to record.studentName,
+                    "teacherId" to record.teacherId,
+                    "sectionId" to record.sectionId,
+                    "subjectId" to record.subjectId,
+                    "subjectName" to record.subjectName,
+                    "date" to record.date,
+                    "status" to record.status.value,
+                    "sessionId" to record.sessionId
+                )
+            ).await()
+            Result.success(record)
         } catch (e: Exception) { Result.failure(e) }
     }
 

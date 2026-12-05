@@ -122,3 +122,28 @@ This document tracks all enhancements made to the **Freshman Academic Management
 - `app/src/main/java/com/fams/app/data/export/ReportExporter.kt` (new)
 - `app/src/main/java/com/fams/app/ui/screens/student/StudentScreens.kt`
 - `app/src/main/java/com/fams/app/ui/screens/coordinator/CoordinatorAttendanceTab.kt`
+
+---
+
+## Milestone 5: Enhanced Attendance Management (Proposal 6.3)
+**Status:** Implemented on `development` (pending commit/push)
+
+### Problem in Baseline
+- `AcademicRepository.submitAttendance` generated random Firestore document IDs, allowing teachers to accidentally submit duplicate attendance records for the same class and date.
+- Attendance had no QR-based or timed session check-in flow for students.
+
+### Enhancements Implemented
+1. **Duplicate Attendance Prevention (`AcademicRepository.kt`, `firestore.rules`)**
+   - Enforced deterministic `attendance` document IDs (`<studentId>_<sectionId>_<subjectId>_<date>`) and pre-submission checks so the same class/date cannot be submitted twice.
+   - Enforced `!exists(...)` on student/class-rep `attendance` writes in `firestore.rules`.
+2. **QR-Based Attendance Sessions (`Academic.kt`, `QrCodeGenerator.kt`, `TeacherClassTabs.kt`, `StudentScreens.kt`)**
+   - Added `AttendanceSession` (`attendanceSessions` collection) with 6-character session codes and 15-minute expiry.
+   - Added `QrCodeGenerator` (using bundled iTextG QR encoder) so teachers can start a live QR Attendance Session from `AttendanceTab`.
+   - Added **QR Check-In** in `StudentAttendanceTab` (`StudentViewModel.checkInWithQrCode`) with section, expiry, and duplicate check-in validation.
+
+### Key Files Added / Modified
+- `app/src/main/java/com/fams/app/ui/components/QrCodeGenerator.kt` (new)
+- `app/src/main/java/com/fams/app/domain/model/Academic.kt`
+- `app/src/main/java/com/fams/app/data/repository/AcademicRepository.kt`, `firestore.rules`
+- `app/src/main/java/com/fams/app/ui/screens/teacher/TeacherViewModel.kt`, `TeacherClassTabs.kt`
+- `app/src/main/java/com/fams/app/ui/screens/student/StudentViewModel.kt`, `StudentScreens.kt`

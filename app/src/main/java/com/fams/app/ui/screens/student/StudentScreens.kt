@@ -365,7 +365,7 @@ fun StudentCoursesScreen(state: StudentUiState, viewModel: StudentViewModel) {
                 1 -> StudentAssignmentsTab(state, viewModel, subId)
                 2 -> StudentQuizzesTab(state, viewModel, subId)
                 3 -> StudentGradesTab(state, subId)
-                4 -> StudentAttendanceTab(state, subId)
+                4 -> StudentAttendanceTab(state, viewModel, subId)
             }
         }
     }
@@ -509,16 +509,28 @@ fun StudentGradesTab(state: StudentUiState, subjectId: String) {
 }
 
 @Composable
-fun StudentAttendanceTab(state: StudentUiState, subjectId: String) {
+fun StudentAttendanceTab(state: StudentUiState, viewModel: StudentViewModel, subjectId: String) {
     val records = state.attendanceRecords.filter { it.subjectId == subjectId }
     val present = records.count { it.status == AttendanceStatus.PRESENT }
     val rate = if (records.isEmpty()) 0f else present.toFloat() / records.size * 100f
+    var showQrDialog by remember { mutableStateOf(false) }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Attendance Rate", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Attendance Rate", style = MaterialTheme.typography.titleMedium)
+                        OutlinedButton(onClick = { showQrDialog = true }) {
+                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("QR Check-In")
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("${rate.toInt()}%", style = MaterialTheme.typography.headlineMedium,
@@ -549,6 +561,40 @@ fun StudentAttendanceTab(state: StudentUiState, subjectId: String) {
                 }
             }
         }
+    }
+
+    if (showQrDialog) {
+        var sessionCode by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showQrDialog = false },
+            title = { Text("QR Attendance Check-In") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter the 6-character session code shown on your teacher's QR screen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = sessionCode,
+                        onValueChange = { sessionCode = it.uppercase() },
+                        label = { Text("Session Code") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.checkInWithQrCode(sessionCode)
+                        showQrDialog = false
+                    },
+                    enabled = sessionCode.isNotBlank()
+                ) { Text("Check In") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showQrDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 

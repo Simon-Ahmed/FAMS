@@ -198,6 +198,27 @@ class StudentViewModel(
         }
     }
 
+    fun checkInWithQrCode(code: String) {
+        viewModelScope.launch {
+            val user = _state.value.currentUser ?: return@launch
+            repo.checkInWithQrCode(code, user).fold(
+                onSuccess = { record ->
+                    val updated = repo.getAttendanceForStudent(user.uid)
+                        .getOrElse { _state.value.attendanceRecords + record }
+                    _state.value = _state.value.copy(
+                        attendanceRecords = updated,
+                        successMessage = "Checked in for ${record.subjectName}"
+                    )
+                },
+                onFailure = { e ->
+                    _state.value = _state.value.copy(
+                        errorMessage = e.message ?: "QR check-in failed"
+                    )
+                }
+            )
+        }
+    }
+
     fun submitAssignment(assignmentId: String, textResponse: String) {
         viewModelScope.launch {
             val user = _state.value.currentUser ?: return@launch

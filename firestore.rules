@@ -97,11 +97,22 @@ service cloud.firestore {
       }
     }
 
-    // Attendance
+    // Attendance & QR attendance sessions
     match /attendance/{recordId} {
       allow read: if isSignedIn() && (
-        isCoordinator() || isTeacher() || resource.data.studentId == request.auth.uid
+        isCoordinator() || isTeacher() || resource == null || resource.data.studentId == request.auth.uid
       );
+      allow create: if isTeacher() || isCoordinator() || (
+        (isStudent() || isClassRep()) &&
+        request.resource.data.studentId == request.auth.uid &&
+        !exists(/databases/$(database)/documents/attendance/$(recordId))
+      );
+      allow update: if isTeacher() || isCoordinator();
+      allow delete: if isCoordinator();
+    }
+
+    match /attendanceSessions/{sessionId} {
+      allow read: if isSignedIn();
       allow create, update: if isTeacher() || isCoordinator();
       allow delete: if isCoordinator();
     }
