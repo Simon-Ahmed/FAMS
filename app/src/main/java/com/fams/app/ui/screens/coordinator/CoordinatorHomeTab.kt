@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.fams.app.ui.components.AccessibilitySettingsCard
 import com.fams.app.ui.components.FamsStatCard
 
 @Composable
@@ -237,6 +238,8 @@ fun CoordinatorHomeTab(uiState: CoordinatorUiState) {
                 }
             }
         }
+
+        AccessibilitySettingsCard()
 
         if (uiState.isLoading) {
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

@@ -21,7 +21,9 @@ import com.fams.app.data.export.ReportExporter
 import com.fams.app.domain.analytics.AcademicAnalytics
 import com.fams.app.domain.analytics.AcademicStanding
 import com.fams.app.domain.model.*
+import com.fams.app.ui.components.AccessibilitySettingsCard
 import com.fams.app.ui.components.FamsStatCard
+import com.fams.app.ui.i18n.LocalAppStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -739,9 +741,11 @@ fun StudentProfileScreen(state: StudentUiState, onSignOut: () -> Unit,
                     HorizontalDivider()
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(String.format("%.1f", gpa / 10), style = MaterialTheme.typography.headlineMedium,
+                            val profileGpa = if (state.grades.isEmpty()) null else AcademicAnalytics.calculateGpa(state.grades)
+                            Text(profileGpa?.let { String.format("%.2f", it) } ?: "--",
+                                style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.primary)
-                            Text("GPA", style = MaterialTheme.typography.labelSmall)
+                            Text("GPA (4.0)", style = MaterialTheme.typography.labelSmall)
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("${attendanceRate.toInt()}%", style = MaterialTheme.typography.headlineMedium,
@@ -758,18 +762,21 @@ fun StudentProfileScreen(state: StudentUiState, onSignOut: () -> Unit,
             }
         }
         item {
+            val strings = LocalAppStrings.current
             Card(modifier = Modifier.fillMaxWidth()) {
-                ListItem(headlineContent = { Text("Dark Mode") },
+                ListItem(headlineContent = { Text(strings.darkMode) },
                     leadingContent = { Icon(if (isDarkTheme) Icons.Default.DarkMode else Icons.Default.LightMode, null) },
                     trailingContent = { Switch(checked = isDarkTheme, onCheckedChange = { onThemeToggle() }) })
             }
         }
+        item { AccessibilitySettingsCard() }
         item {
+            val strings = LocalAppStrings.current
             Button(onClick = onSignOut, modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
                 Icon(Icons.Default.Logout, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Sign Out")
+                Text(strings.signOut)
             }
         }
     }

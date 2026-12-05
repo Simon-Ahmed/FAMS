@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fams.app.ui.components.NotificationsSheet
+import com.fams.app.ui.i18n.LocalAppStrings
 import com.fams.app.ui.screens.shared.AnnouncementsScreen
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -45,12 +46,13 @@ fun StudentDashboard(
         return
     }
 
+    val strings = LocalAppStrings.current
     val tabs = listOf(
-        "Home" to Icons.Default.Home,
-        "Schedule" to Icons.Default.CalendarMonth,
-        "Courses" to Icons.Default.MenuBook,
-        "Community" to Icons.Default.Forum,
-        "More" to Icons.Default.Apps
+        strings.home to Icons.Default.Home,
+        strings.schedule to Icons.Default.CalendarMonth,
+        strings.courses to Icons.Default.MenuBook,
+        strings.chat to Icons.Default.Forum,
+        strings.profile to Icons.Default.Apps
     )
 
     Scaffold(

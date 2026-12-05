@@ -169,3 +169,29 @@ This document tracks all enhancements made to the **Freshman Academic Management
 ### Key Files Modified
 - `app/src/main/java/com/fams/app/domain/analytics/AcademicAnalytics.kt`
 - `app/src/main/java/com/fams/app/ui/screens/student/StudentViewModel.kt`, `StudentScreens.kt`
+
+---
+
+## Milestone 7: Accessibility & Amharic Localization (Proposal 6.8)
+**Status:** Implemented on `development` (pending commit/push)
+
+### Problem in Baseline
+- The app only supported English and had no user-configurable text-size scaling for readability/accessibility.
+
+### Enhancements Implemented
+1. **Multilingual String System (`FamsStrings.kt`)**
+   - Added `AppLanguage` (**English** / **አማርኛ**) and `AmharicStrings` / `EnglishStrings` via `LocalAppStrings`, persisted with `AppPreferencesManager`.
+2. **Global Font-Size Scaling (`MainActivity.kt`, `FamsStrings.kt`)**
+   - Added `FontScaleOption` (**Normal 1.0x**, **Large 1.15x**, **Extra Large 1.30x**) wired through `LocalDensity` in `MainActivity` so text scales consistently across all screens.
+3. **Accessibility & Language Controls (`AccessibilitySettingsCard.kt`)**
+   - Added `AccessibilitySettingsCard` on `LoginScreen`, `StudentProfileScreen`, `TeacherProfileScreen`, `ClassRepProfileScreen`, and `CoordinatorHomeTab`, plus localized navigation tabs across all 4 role dashboards.
+
+### Key Files Added / Modified
+- `app/src/main/java/com/fams/app/ui/i18n/FamsStrings.kt` (new)
+- `app/src/main/java/com/fams/app/ui/components/AccessibilitySettingsCard.kt` (new)
+- `app/src/main/java/com/fams/app/MainActivity.kt`
+- `app/src/main/java/com/fams/app/ui/screens/auth/LoginScreen.kt`
+- `app/src/main/java/com/fams/app/ui/screens/student/StudentDashboard.kt`, `StudentScreens.kt`
+- `app/src/main/java/com/fams/app/ui/screens/teacher/TeacherDashboard.kt`, `TeacherProfileScreen.kt`
+- `app/src/main/java/com/fams/app/ui/screens/classrep/ClassRepDashboard.kt`, `ClassRepScreens.kt`
+- `app/src/main/java/com/fams/app/ui/screens/coordinator/CoordinatorDashboard.kt`, `CoordinatorHomeTab.kt`

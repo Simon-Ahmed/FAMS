@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.fams.app.ui.i18n.LocalAppStrings
 
 enum class CoordinatorTab(
     val label: String,
@@ -101,13 +102,21 @@ fun CoordinatorDashboard(
             )
         },
         bottomBar = {
+            val strings = LocalAppStrings.current
             NavigationBar {
                 tabs.forEach { tab ->
+                    val labelText = when (tab) {
+                        CoordinatorTab.Home -> strings.home
+                        CoordinatorTab.Users -> strings.users
+                        CoordinatorTab.Sections -> strings.sections
+                        CoordinatorTab.Attendance -> strings.attendance
+                        CoordinatorTab.Schedule -> strings.schedule
+                    }
                     NavigationBarItem(
                         selected = selectedTab == tab,
                         onClick = { selectedTab = tab },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) }
+                        icon = { Icon(tab.icon, contentDescription = labelText) },
+                        label = { Text(labelText) }
                     )
                 }
             }

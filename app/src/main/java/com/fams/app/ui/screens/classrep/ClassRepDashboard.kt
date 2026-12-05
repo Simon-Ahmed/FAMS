@@ -12,6 +12,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fams.app.domain.model.Announcement
 import com.fams.app.domain.model.AnnouncementReply
 import com.fams.app.ui.components.NotificationsSheet
+import com.fams.app.ui.i18n.LocalAppStrings
 import com.fams.app.ui.screens.shared.AnnouncementsScreen
 import com.fams.app.ui.screens.student.QuizTakingScreen
 
@@ -49,18 +50,19 @@ fun ClassRepDashboard(
         return
     }
 
+    val strings = LocalAppStrings.current
     val tabs = listOf(
-        "Home" to Icons.Default.Home,
-        "Schedule" to Icons.Default.CalendarMonth,
-        "Courses" to Icons.Default.MenuBook,
-        "Attendance" to Icons.Default.HowToReg,
-        "Comms" to Icons.Default.Forum
+        strings.home to Icons.Default.Home,
+        strings.schedule to Icons.Default.CalendarMonth,
+        strings.courses to Icons.Default.MenuBook,
+        strings.attendance to Icons.Default.HowToReg,
+        strings.chat to Icons.Default.Forum
     )
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (showProfile) "Profile" else tabs[selectedTab].first) },
+                title = { Text(if (showProfile) strings.profile else tabs[selectedTab].first) },
                 navigationIcon = {
                     if (showProfile) {
                         IconButton(onClick = { showProfile = false }) {

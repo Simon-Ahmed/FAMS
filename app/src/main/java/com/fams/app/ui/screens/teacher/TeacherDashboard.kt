@@ -12,6 +12,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fams.app.domain.model.Announcement
 import com.fams.app.domain.model.AnnouncementReply
 import com.fams.app.ui.components.NotificationsSheet
+import com.fams.app.ui.i18n.LocalAppStrings
 import com.fams.app.ui.screens.shared.AnnouncementsScreen
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -43,18 +44,19 @@ fun TeacherDashboard(
         }
     }
 
+    val strings = LocalAppStrings.current
     val tabs = listOf(
-        "Home" to Icons.Default.Home,
-        "Schedule" to Icons.Default.CalendarMonth,
-        "Classes" to Icons.Default.School,
-        "Announce" to Icons.Default.Campaign,
-        "Chat" to Icons.Default.Chat
+        strings.home to Icons.Default.Home,
+        strings.schedule to Icons.Default.CalendarMonth,
+        strings.classes to Icons.Default.School,
+        strings.notifications to Icons.Default.Campaign,
+        strings.chat to Icons.Default.Chat
     )
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (showProfile) "Profile" else tabs[selectedTab].first) },
+                title = { Text(if (showProfile) strings.profile else tabs[selectedTab].first) },
                 navigationIcon = {
                     if (showProfile) {
                         IconButton(onClick = { showProfile = false }) {

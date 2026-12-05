@@ -6,8 +6,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.rememberNavController
+import com.fams.app.ui.i18n.AppPreferencesManager
+import com.fams.app.ui.i18n.AppSettingsController
+import com.fams.app.ui.i18n.LocalAppSettings
+import com.fams.app.ui.i18n.LocalAppStrings
+import com.fams.app.ui.i18n.stringsFor
 import com.fams.app.ui.navigation.FAMSNavGraph
 import com.fams.app.ui.navigation.NavRoutes
 import com.fams.app.ui.session.SessionViewModel
@@ -22,18 +29,45 @@ class MainActivity : ComponentActivity() {
         setContent {
             val systemDark = isSystemInDarkTheme()
             var isDarkTheme by remember { mutableStateOf(systemDark) }
+            var language by remember { mutableStateOf(AppPreferencesManager.loadLanguage(this)) }
+            var fontScaleOption by remember { mutableStateOf(AppPreferencesManager.loadFontScale(this)) }
+            val currentDensity = LocalDensity.current
 
-            FAMSTheme(darkTheme = isDarkTheme) {
-                val navController = rememberNavController()
-                val sessionViewModel: SessionViewModel = viewModel(factory = SessionViewModel.Factory)
-
-                FAMSNavGraph(
-                    navController = navController,
-                    startDestination = NavRoutes.LOGIN,
-                    isDarkTheme = isDarkTheme,
-                    onThemeToggle = { isDarkTheme = !isDarkTheme },
-                    sessionViewModel = sessionViewModel
+            val controller = remember(language, fontScaleOption) {
+                AppSettingsController(
+                    language = language,
+                    fontScale = fontScaleOption,
+                    onLanguageChange = { newLang ->
+                        language = newLang
+                        AppPreferencesManager.saveLanguage(this, newLang)
+                    },
+                    onFontScaleChange = { newScale ->
+                        fontScaleOption = newScale
+                        AppPreferencesManager.saveFontScale(this, newScale)
+                    }
                 )
+            }
+
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density = currentDensity.density,
+                    fontScale = currentDensity.fontScale * fontScaleOption.factor
+                ),
+                LocalAppStrings provides stringsFor(language),
+                LocalAppSettings provides controller
+            ) {
+                FAMSTheme(darkTheme = isDarkTheme) {
+                    val navController = rememberNavController()
+                    val sessionViewModel: SessionViewModel = viewModel(factory = SessionViewModel.Factory)
+
+                    FAMSNavGraph(
+                        navController = navController,
+                        startDestination = NavRoutes.LOGIN,
+                        isDarkTheme = isDarkTheme,
+                        onThemeToggle = { isDarkTheme = !isDarkTheme },
+                        sessionViewModel = sessionViewModel
+                    )
+                }
             }
         }
     }

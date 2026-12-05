@@ -14,7 +14,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.fams.app.domain.model.*
+import com.fams.app.ui.components.AccessibilitySettingsCard
 import com.fams.app.ui.components.FamsStatCard
+import com.fams.app.ui.i18n.LocalAppStrings
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -264,18 +266,21 @@ fun ClassRepProfileScreen(state: ClassRepUiState, onSignOut: () -> Unit,
             }
         }
         item {
+            val strings = LocalAppStrings.current
             Card(modifier = Modifier.fillMaxWidth()) {
-                ListItem(headlineContent = { Text("Dark Mode") },
+                ListItem(headlineContent = { Text(strings.darkMode) },
                     leadingContent = { Icon(if (isDarkTheme) Icons.Default.DarkMode else Icons.Default.LightMode, null) },
                     trailingContent = { Switch(checked = isDarkTheme, onCheckedChange = { onThemeToggle() }) })
             }
         }
+        item { AccessibilitySettingsCard() }
         item {
+            val strings = LocalAppStrings.current
             Button(onClick = onSignOut, modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
                 Icon(Icons.Default.Logout, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Sign Out")
+                Text(strings.signOut)
             }
         }
     }
