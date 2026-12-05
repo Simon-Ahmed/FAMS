@@ -12,6 +12,7 @@ import com.google.firebase.firestore.Source
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.tasks.await
 
 sealed interface ProfileLookupResult {
@@ -26,12 +27,19 @@ class AuthRepository(
     private val firestore: FirebaseFirestore = FirebaseModule.firestore
 ) {
 
-    fun observeAuthUid(): Flow<String?> = callbackFlow {
+    private fun observeFirebaseUid(): Flow<String?> = callbackFlow {
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             trySend(firebaseAuth.currentUser?.uid)
         }
         auth.addAuthStateListener(listener)
         awaitClose { auth.removeAuthStateListener(listener) }
+    }
+
+    fun observeAuthUid(): Flow<String?> = combine(
+        observeFirebaseUid(),
+        OfflineSessionStore.activeOfflineUserFlow
+    ) { firebaseUid, offlineUser ->
+        firebaseUid ?: offlineUser?.uid
     }
 
     fun getCurrentUid(): String? =
@@ -107,9 +115,21 @@ class AuthRepository(
             val doc = try {
                 firestore.collection("users").document(uid).get(source).await()
             } catch (_: Exception) {
-                firestore.collection("users").document(uid).get(Source.CACHE).await()
+                try {
+                    firestore.collection("users").document(uid).get(Source.CACHE).await()
+                } catch (_: Exception) {
+                    OfflineSessionStore.getCachedUser(uid)?.let {
+                        return ProfileLookupResult.Success(it)
+                    }
+                    throw Exception("Unable to load user profile offline.")
+                }
             }
-            if (!doc.exists()) return ProfileLookupResult.MissingProfile
+            if (!doc.exists()) {
+                OfflineSessionStore.getCachedUser(uid)?.let {
+                    return ProfileLookupResult.Success(it)
+                }
+                return ProfileLookupResult.MissingProfile
+            }
             val roleString = doc.getString("role")
             val role = when (roleString) {
                 "coordinator" -> UserRole.COORDINATOR

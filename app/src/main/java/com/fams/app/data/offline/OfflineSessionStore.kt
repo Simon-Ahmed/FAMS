@@ -5,6 +5,9 @@ import android.content.SharedPreferences
 import android.util.Base64
 import com.fams.app.domain.model.User
 import com.fams.app.domain.model.UserRole
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.security.MessageDigest
 import java.security.SecureRandom
 
@@ -30,9 +33,11 @@ object OfflineSessionStore {
     @Volatile
     private var prefs: SharedPreferences? = null
 
-    @Volatile
-    var activeOfflineUser: User? = null
-        private set
+    private val _activeOfflineUser = MutableStateFlow<User?>(null)
+    val activeOfflineUserFlow: StateFlow<User?> = _activeOfflineUser.asStateFlow()
+
+    val activeOfflineUser: User?
+        get() = _activeOfflineUser.value
 
     fun init(context: Context) {
         if (prefs == null) {
@@ -41,7 +46,7 @@ object OfflineSessionStore {
     }
 
     fun saveUserAndCredential(user: User, password: String) {
-        activeOfflineUser = user
+        _activeOfflineUser.value = user
         val p = prefs ?: return
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val saltB64 = Base64.encodeToString(salt, Base64.NO_WRAP)
@@ -94,7 +99,7 @@ object OfflineSessionStore {
         }
 
         val user = loadCachedUser() ?: return null
-        activeOfflineUser = user
+        _activeOfflineUser.value = user
         return user
     }
 
@@ -104,7 +109,7 @@ object OfflineSessionStore {
     }
 
     fun clearActiveOfflineUser() {
-        activeOfflineUser = null
+        _activeOfflineUser.value = null
     }
 
     private fun loadCachedUser(): User? {
