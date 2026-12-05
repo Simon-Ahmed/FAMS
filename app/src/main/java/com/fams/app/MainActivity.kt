@@ -5,11 +5,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.rememberNavController
+import com.fams.app.ui.components.OfflineStatusBanner
 import com.fams.app.ui.i18n.AppPreferencesManager
 import com.fams.app.ui.i18n.AppSettingsController
 import com.fams.app.ui.i18n.LocalAppSettings
@@ -60,13 +64,16 @@ class MainActivity : ComponentActivity() {
                     val navController = rememberNavController()
                     val sessionViewModel: SessionViewModel = viewModel(factory = SessionViewModel.Factory)
 
-                    FAMSNavGraph(
-                        navController = navController,
-                        startDestination = NavRoutes.LOGIN,
-                        isDarkTheme = isDarkTheme,
-                        onThemeToggle = { isDarkTheme = !isDarkTheme },
-                        sessionViewModel = sessionViewModel
-                    )
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        OfflineStatusBanner()
+                        FAMSNavGraph(
+                            navController = navController,
+                            startDestination = NavRoutes.LOGIN,
+                            isDarkTheme = isDarkTheme,
+                            onThemeToggle = { isDarkTheme = !isDarkTheme },
+                            sessionViewModel = sessionViewModel
+                        )
+                    }
                 }
             }
         }

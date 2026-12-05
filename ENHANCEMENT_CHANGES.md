@@ -65,7 +65,30 @@ This document tracks all enhancements made to the **Freshman Academic Management
 - `app/src/main/java/com/fams/app/ui/screens/student/StudentDashboard.kt`, `StudentScreens.kt`
 - `app/src/main/java/com/fams/app/ui/screens/teacher/TeacherDashboard.kt`, `TeacherHomeScreen.kt`
 - `app/src/main/java/com/fams/app/ui/screens/classrep/ClassRepDashboard.kt`, `ClassRepScreens.kt`
-- `app/src/main/java/com/fams/app/ui/screens/coordinator/CoordinatorDashboard.kt`, `CoordinatorHomeTab.kt`, `ScheduleScreen.kt`
+- `app/src/main/java/com/fams/app/ui/screens/coordinator/CoordinatorDashboard.kt`, `CoordinatorHomeTab.kt`
+
+---
+
+## Milestone 8: Offline Access, Offline Login & Synchronization (Proposal 6.7)
+**Status:** Implemented on `development` (pending commit/push)
+
+### Problem in Baseline
+- Signing in while offline always failed, and Firestore persistent disk cache size and offline connectivity status were not surfaced to users.
+
+### Enhancements Implemented
+1. **Firestore Persistent Disk Cache (`FirebaseModule.kt`)**
+   - Configured a 100 MB `persistentCacheSettings` local disk cache so schedules, grades, attendance, assignments, announcements, and notes/to-dos stay accessible offline and queued writes sync automatically when reconnected.
+2. **Offline Login & Session Continuity (`OfflineSessionStore.kt`, `AuthRepository.kt`)**
+   - Caches the user profile and a salted SHA-256 credential hash on successful online login so previously signed-in users can log in offline and resume their dashboard.
+3. **Connectivity Monitor & Offline Banner (`NetworkMonitor.kt`, `OfflineStatusBanner.kt`, `MainActivity.kt`)**
+   - Added live `ConnectivityManager` monitoring (`ACCESS_NETWORK_STATE`) and a localized English/Amharic offline banner at the top of the app.
+
+### Key Files Added / Modified
+- `app/src/main/java/com/fams/app/data/offline/NetworkMonitor.kt` (new)
+- `app/src/main/java/com/fams/app/data/offline/OfflineSessionStore.kt` (new)
+- `app/src/main/java/com/fams/app/ui/components/OfflineStatusBanner.kt` (new)
+- `app/src/main/java/com/fams/app/FAMSApplication.kt`, `MainActivity.kt`, `AndroidManifest.xml`
+- `app/src/main/java/com/fams/app/di/FirebaseModule.kt`, `data/repository/AuthRepository.kt`, `ui/i18n/FamsStrings.kt`, `ScheduleScreen.kt`
 
 ---
 
@@ -195,3 +218,26 @@ This document tracks all enhancements made to the **Freshman Academic Management
 - `app/src/main/java/com/fams/app/ui/screens/teacher/TeacherDashboard.kt`, `TeacherProfileScreen.kt`
 - `app/src/main/java/com/fams/app/ui/screens/classrep/ClassRepDashboard.kt`, `ClassRepScreens.kt`
 - `app/src/main/java/com/fams/app/ui/screens/coordinator/CoordinatorDashboard.kt`, `CoordinatorHomeTab.kt`
+
+---
+
+## Milestone 8: Offline Access, Offline Login & Synchronization (Proposal 6.7)
+**Status:** Implemented on `development` (pending commit/push)
+
+### Problem in Baseline
+- Signing in while offline always failed, and Firestore persistent disk cache size and offline connectivity status were not surfaced to users.
+
+### Enhancements Implemented
+1. **Firestore Persistent Disk Cache (`FirebaseModule.kt`)**
+   - Configured a 100 MB `persistentCacheSettings` local disk cache so schedules, grades, attendance, assignments, announcements, and notes/to-dos stay accessible offline and queued writes sync automatically when reconnected.
+2. **Offline Login & Session Continuity (`OfflineSessionStore.kt`, `AuthRepository.kt`)**
+   - Caches the user profile and a salted SHA-256 credential hash on successful online login so previously signed-in users can log in offline and resume their dashboard.
+3. **Connectivity Monitor & Offline Banner (`NetworkMonitor.kt`, `OfflineStatusBanner.kt`, `MainActivity.kt`)**
+   - Added live `ConnectivityManager` monitoring (`ACCESS_NETWORK_STATE`) and a localized English/Amharic offline banner at the top of the app.
+
+### Key Files Added / Modified
+- `app/src/main/java/com/fams/app/data/offline/NetworkMonitor.kt` (new)
+- `app/src/main/java/com/fams/app/data/offline/OfflineSessionStore.kt` (new)
+- `app/src/main/java/com/fams/app/ui/components/OfflineStatusBanner.kt` (new)
+- `app/src/main/java/com/fams/app/FAMSApplication.kt`, `MainActivity.kt`, `AndroidManifest.xml`
+- `app/src/main/java/com/fams/app/di/FirebaseModule.kt`, `data/repository/AuthRepository.kt`, `ui/i18n/FamsStrings.kt`

@@ -1,10 +1,14 @@
 package com.fams.app.data.repository
 
+import com.fams.app.data.offline.NetworkMonitor
+import com.fams.app.data.offline.OfflineSessionStore
 import com.fams.app.di.FirebaseModule
 import com.fams.app.domain.model.User
 import com.fams.app.domain.model.UserRole
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -30,22 +34,43 @@ class AuthRepository(
         awaitClose { auth.removeAuthStateListener(listener) }
     }
 
-    fun getCurrentUid(): String? = auth.currentUser?.uid
+    fun getCurrentUid(): String? =
+        auth.currentUser?.uid ?: OfflineSessionStore.activeOfflineUser?.uid
 
     suspend fun getCurrentUser(): User? {
+        OfflineSessionStore.activeOfflineUser?.let { offlineUser ->
+            if (auth.currentUser == null) return offlineUser
+        }
         val uid = auth.currentUser?.uid ?: return null
         return when (val result = loadUserProfile(uid)) {
-            is ProfileLookupResult.Success -> result.user
-            else -> null
+            is ProfileLookupResult.Success -> {
+                OfflineSessionStore.saveProfileOnly(result.user)
+                result.user
+            }
+            else -> OfflineSessionStore.getCachedUser(uid)
         }
     }
 
     suspend fun signIn(email: String, password: String): Result<User> {
+        if (!NetworkMonitor.isOnline.value) {
+            val offlineUser = OfflineSessionStore.verifyOfflineLogin(email, password)
+            return if (offlineUser != null) {
+                Result.success(offlineUser)
+            } else {
+                Result.failure(
+                    Exception("You are offline. Sign in online once on this device to enable offline login.")
+                )
+            }
+        }
+
         return try {
             val result = auth.signInWithEmailAndPassword(email, password).await()
             val uid = result.user?.uid ?: return Result.failure(Exception("Authentication failed"))
             when (val profile = loadUserProfile(uid)) {
-                is ProfileLookupResult.Success -> Result.success(profile.user)
+                is ProfileLookupResult.Success -> {
+                    OfflineSessionStore.saveUserAndCredential(profile.user, password)
+                    Result.success(profile.user)
+                }
                 is ProfileLookupResult.MissingProfile ->
                     Result.failure(Exception("User profile not found. Contact your coordinator."))
                 is ProfileLookupResult.InvalidRole ->
@@ -53,6 +78,10 @@ class AuthRepository(
                 is ProfileLookupResult.Error ->
                     Result.failure(Exception(profile.message))
             }
+        } catch (e: FirebaseNetworkException) {
+            val offlineUser = OfflineSessionStore.verifyOfflineLogin(email, password)
+            if (offlineUser != null) Result.success(offlineUser)
+            else Result.failure(mapAuthException(e))
         } catch (e: Exception) {
             Result.failure(mapAuthException(e))
         }
@@ -67,11 +96,19 @@ class AuthRepository(
         }
     }
 
-    fun signOut() = auth.signOut()
+    fun signOut() {
+        OfflineSessionStore.clearActiveOfflineUser()
+        auth.signOut()
+    }
 
     suspend fun loadUserProfile(uid: String): ProfileLookupResult {
         return try {
-            val doc = firestore.collection("users").document(uid).get().await()
+            val source = if (NetworkMonitor.isOnline.value) Source.DEFAULT else Source.CACHE
+            val doc = try {
+                firestore.collection("users").document(uid).get(source).await()
+            } catch (_: Exception) {
+                firestore.collection("users").document(uid).get(Source.CACHE).await()
+            }
             if (!doc.exists()) return ProfileLookupResult.MissingProfile
             val roleString = doc.getString("role")
             val role = when (roleString) {

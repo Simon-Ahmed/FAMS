@@ -58,7 +58,8 @@ data class FamsStrings(
     val student: String,
     val teacher: String,
     val classRep: String,
-    val coordinator: String
+    val coordinator: String,
+    val offlineBanner: String
 )
 
 val EnglishStrings = FamsStrings(
@@ -95,7 +96,8 @@ val EnglishStrings = FamsStrings(
     student = "Student",
     teacher = "Teacher",
     classRep = "Class Rep",
-    coordinator = "Coordinator"
+    coordinator = "Coordinator",
+    offlineBanner = "Offline mode — showing cached data. Changes sync when online."
 )
 
 val AmharicStrings = FamsStrings(
@@ -132,7 +134,8 @@ val AmharicStrings = FamsStrings(
     student = "ተማሪ",
     teacher = "መምህር",
     classRep = "የክፍል ተወካይ",
-    coordinator = "አስተባባሪ"
+    coordinator = "አስተባባሪ",
+    offlineBanner = "ከመስመር ውጭ — የተቀመጠ መረጃ እየታየ ነው። ኢንተርኔት ሲኖር ይመሳሰላል።"
 )
 
 fun stringsFor(language: AppLanguage): FamsStrings = when (language) {

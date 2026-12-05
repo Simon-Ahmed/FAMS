@@ -3,6 +3,8 @@ package com.fams.app.di
 import com.fams.app.BuildConfig
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.firestoreSettings
+import com.google.firebase.firestore.persistentCacheSettings
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.storage.FirebaseStorage
 
@@ -30,6 +32,13 @@ object FirebaseModule {
         FirebaseFirestore.getInstance().apply {
             if (useEmulator) {
                 useEmulator(emulatorHost, FIRESTORE_EMULATOR_PORT)
+            }
+            firestoreSettings = firestoreSettings {
+                setLocalCacheSettings(
+                    persistentCacheSettings {
+                        setSizeBytes(100L * 1024 * 1024)
+                    }
+                )
             }
         }
     }
