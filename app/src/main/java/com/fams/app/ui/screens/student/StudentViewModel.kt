@@ -8,6 +8,7 @@ import com.fams.app.data.repository.NotesRepository
 import com.fams.app.data.repository.TodoRepository
 import com.fams.app.data.repository.UniversityInfoRepository
 import com.fams.app.data.repository.AuthRepository
+import com.fams.app.domain.analytics.AcademicAnalytics
 import com.fams.app.domain.model.*
 import com.fams.app.domain.model.ChatMessage
 import com.fams.app.domain.model.ChatThread
@@ -102,12 +103,43 @@ class StudentViewModel(
                     ?.let { quizSessions.addAll(it) }
             }
 
+            // Ensure deadline reminder notifications exist for unsubmitted assignments due within 72h
+            val assessment = AcademicAnalytics.evaluateAssessmentProgress(
+                assignments = assignments,
+                submissions = submissionsMap,
+                quizzes = quizzes,
+                quizSessions = quizSessions
+            )
+            val existingReminderIds = notifications
+                .filter { it.type == "deadline_reminder" }
+                .map { it.referenceId }
+                .toSet()
+            var createdReminder = false
+            assessment.dueSoonAssignments.forEach { a ->
+                if (a.id !in existingReminderIds) {
+                    val dueText = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(a.deadline))
+                    repo.createNotification(
+                        AppNotification(
+                            userId = user.uid,
+                            title = "Upcoming Deadline: ${a.title}",
+                            body = "${a.subjectName} is due $dueText",
+                            type = "deadline_reminder",
+                            referenceId = a.id
+                        )
+                    )
+                    createdReminder = true
+                }
+            }
+            val finalNotifications = if (createdReminder) {
+                repo.getNotifications(user.uid).getOrElse { notifications }
+            } else notifications
+
             _state.value = _state.value.copy(
                 schedule = schedule, todayClasses = today,
                 materials = materials, assignments = assignments,
                 mySubmissions = submissionsMap, grades = grades,
                 attendanceRecords = attendance, complaints = complaints,
-                announcements = announcements, notifications = notifications,
+                announcements = announcements, notifications = finalNotifications,
                 quizzes = quizzes, quizSessions = quizSessions,
                 chatThreads = chatThreads, notes = notes, todos = todos, uniInfo = uniInfo, isLoading = false
             )

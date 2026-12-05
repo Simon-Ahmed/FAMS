@@ -34,7 +34,20 @@ import java.util.*
 fun StudentHomeScreen(state: StudentUiState, viewModel: StudentViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val riskAlert = AcademicAnalytics.evaluateStudentRisk(state.grades, state.attendanceRecords)
+    val riskAlert = AcademicAnalytics.evaluateStudentRisk(
+        grades = state.grades,
+        attendance = state.attendanceRecords,
+        assignments = state.assignments,
+        submissions = state.mySubmissions,
+        quizzes = state.quizzes,
+        quizSessions = state.quizSessions
+    )
+    val assessment = AcademicAnalytics.evaluateAssessmentProgress(
+        assignments = state.assignments,
+        submissions = state.mySubmissions,
+        quizzes = state.quizzes,
+        quizSessions = state.quizSessions
+    )
     val subjectSummaries = AcademicAnalytics.summarizeBySubject(state.grades, state.attendanceRecords)
     val attendanceRate = riskAlert.overallAttendanceRate ?: 0f
     val upcoming = state.assignments.filter { it.deadline > System.currentTimeMillis() }
@@ -132,6 +145,17 @@ fun StudentHomeScreen(state: StudentUiState, viewModel: StudentViewModel) {
                                 if (riskAlert.lowAttendanceSubjects.isNotEmpty()) {
                                     add("Low attendance in ${riskAlert.lowAttendanceSubjects.joinToString { it.subjectName }}")
                                 }
+                                if (riskAlert.missedAssignmentsCount > 0) {
+                                    add("${riskAlert.missedAssignmentsCount} missed assignment(s)")
+                                }
+                                if (riskAlert.averageQuizPercent != null &&
+                                    riskAlert.averageQuizPercent < AcademicAnalytics.ASSESSMENT_RISK_THRESHOLD) {
+                                    add("Quiz avg ${riskAlert.averageQuizPercent.toInt()}% (below 50%)")
+                                }
+                                if (riskAlert.averageAssignmentPercent != null &&
+                                    riskAlert.averageAssignmentPercent < AcademicAnalytics.ASSESSMENT_RISK_THRESHOLD) {
+                                    add("Assignment avg ${riskAlert.averageAssignmentPercent.toInt()}% (below 50%)")
+                                }
                             }
                             Text(
                                 text = reasons.joinToString(" • "),
@@ -140,10 +164,44 @@ fun StudentHomeScreen(state: StudentUiState, viewModel: StudentViewModel) {
                             )
                         } else {
                             Text(
-                                text = "Attendance and academic standing are on track.",
+                                text = "Attendance, assessments, and academic standing are on track.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = contentColor
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (assessment.totalAvailableQuizzes > 0 || assessment.dueSoonAssignments.isNotEmpty() ||
+            assessment.averageQuizPercent != null || assessment.averageAssignmentPercent != null) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Assessment & Deadline Status", style = MaterialTheme.typography.titleSmall)
+                        val quizAvgText = assessment.averageQuizPercent?.let { "${it.toInt()}%" } ?: "--"
+                        val assignAvgText = assessment.averageAssignmentPercent?.let { "${it.toInt()}%" } ?: "--"
+                        Text(
+                            text = "Quizzes: ${assessment.completedQuizzesCount}/${assessment.totalAvailableQuizzes} (Avg $quizAvgText)  •  Assignment Avg: $assignAvgText",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (assessment.dueSoonAssignments.isNotEmpty()) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            Text(
+                                text = "Due within 72 hours (${assessment.dueSoonAssignments.size}):",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            assessment.dueSoonAssignments.take(3).forEach { a ->
+                                val dueStr = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(a.deadline))
+                                Text(
+                                    text = "• ${a.title} (${a.subjectName}) — $dueStr",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                     }
                 }

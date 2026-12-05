@@ -1,8 +1,12 @@
 package com.fams.app.domain.analytics
 
+import com.fams.app.domain.model.Assignment
 import com.fams.app.domain.model.AttendanceRecord
 import com.fams.app.domain.model.AttendanceStatus
 import com.fams.app.domain.model.Grade
+import com.fams.app.domain.model.Quiz
+import com.fams.app.domain.model.QuizSession
+import com.fams.app.domain.model.Submission
 
 enum class AcademicStanding(val label: String) {
     DEANS_LIST("Dean's List"),
@@ -30,25 +34,42 @@ data class StudentRiskSummary(
     val isAtRisk: Boolean
 )
 
+data class AssessmentSummary(
+    val averageQuizPercent: Double?,
+    val averageAssignmentPercent: Double?,
+    val missedAssignmentsCount: Int,
+    val dueSoonAssignments: List<Assignment>,
+    val completedQuizzesCount: Int,
+    val totalAvailableQuizzes: Int
+)
+
 data class StudentRiskAlert(
     val overallAttendanceRate: Float?,
     val gpa: Double?,
     val standing: AcademicStanding,
-    val lowAttendanceSubjects: List<SubjectPerformance>
+    val lowAttendanceSubjects: List<SubjectPerformance>,
+    val missedAssignmentsCount: Int = 0,
+    val averageQuizPercent: Double? = null,
+    val averageAssignmentPercent: Double? = null
 ) {
     val isAtRisk: Boolean
         get() = standing == AcademicStanding.ACADEMIC_WARNING ||
             (overallAttendanceRate != null && overallAttendanceRate < AcademicAnalytics.ATTENDANCE_RISK_THRESHOLD) ||
-            lowAttendanceSubjects.isNotEmpty()
+            lowAttendanceSubjects.isNotEmpty() ||
+            missedAssignmentsCount > 0 ||
+            (averageQuizPercent != null && averageQuizPercent < AcademicAnalytics.ASSESSMENT_RISK_THRESHOLD) ||
+            (averageAssignmentPercent != null && averageAssignmentPercent < AcademicAnalytics.ASSESSMENT_RISK_THRESHOLD)
 }
 
 /**
  * Shared academic analytics helper for GPA calculation, academic standing,
- * per-subject summaries, and attendance risk detection.
+ * per-subject summaries, assessment trends, and attendance risk detection.
  */
 object AcademicAnalytics {
     const val ATTENDANCE_RISK_THRESHOLD = 75f
     const val GPA_RISK_THRESHOLD = 2.0
+    const val ASSESSMENT_RISK_THRESHOLD = 50.0
+    const val DEADLINE_REMINDER_WINDOW_MS = 72L * 60L * 60L * 1000L
 
     fun scoreToLetter(score: Double): String = when {
         score >= 90 -> "A+"
@@ -129,21 +150,63 @@ object AcademicAnalytics {
         }.sortedBy { it.subjectName }
     }
 
+    fun evaluateAssessmentProgress(
+        assignments: List<Assignment>,
+        submissions: Map<String, Submission>,
+        quizzes: List<Quiz>,
+        quizSessions: List<QuizSession>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): AssessmentSummary {
+        val completedSessions = quizSessions.filter { it.completed && it.maxScore > 0.0 }
+        val avgQuiz = if (completedSessions.isEmpty()) null else {
+            completedSessions.map { (it.score / it.maxScore) * 100.0 }.average()
+        }
+        val gradedSubmissions = submissions.values.mapNotNull { it.grade }
+        val avgAssignment = if (gradedSubmissions.isEmpty()) null else gradedSubmissions.average()
+
+        val missed = assignments.count { a -> a.deadline < nowMillis && submissions[a.id] == null }
+        val dueSoon = assignments.filter { a ->
+            submissions[a.id] == null &&
+                a.deadline in nowMillis..(nowMillis + DEADLINE_REMINDER_WINDOW_MS)
+        }.sortedBy { it.deadline }
+
+        val availableQuizzes = quizzes.count { it.isAvailable }
+        val completedQuizIds = completedSessions.map { it.quizId }.toSet()
+
+        return AssessmentSummary(
+            averageQuizPercent = avgQuiz,
+            averageAssignmentPercent = avgAssignment,
+            missedAssignmentsCount = missed,
+            dueSoonAssignments = dueSoon,
+            completedQuizzesCount = completedQuizIds.size,
+            totalAvailableQuizzes = availableQuizzes
+        )
+    }
+
     fun evaluateStudentRisk(
         grades: List<Grade>,
-        attendance: List<AttendanceRecord>
+        attendance: List<AttendanceRecord>,
+        assignments: List<Assignment> = emptyList(),
+        submissions: Map<String, Submission> = emptyMap(),
+        quizzes: List<Quiz> = emptyList(),
+        quizSessions: List<QuizSession> = emptyList(),
+        nowMillis: Long = System.currentTimeMillis()
     ): StudentRiskAlert {
         val gpa = if (grades.isEmpty()) null else calculateGpa(grades)
         val standing = determineStanding(grades, gpa ?: 0.0)
         val overallAttendance = if (attendance.isEmpty()) null else calculateAttendanceRate(attendance)
         val lowSubjects = summarizeBySubject(grades, attendance)
             .filter { it.attendanceRate != null && it.attendanceRate < ATTENDANCE_RISK_THRESHOLD }
+        val assessment = evaluateAssessmentProgress(assignments, submissions, quizzes, quizSessions, nowMillis)
 
         return StudentRiskAlert(
             overallAttendanceRate = overallAttendance,
             gpa = gpa,
             standing = standing,
-            lowAttendanceSubjects = lowSubjects
+            lowAttendanceSubjects = lowSubjects,
+            missedAssignmentsCount = assessment.missedAssignmentsCount,
+            averageQuizPercent = assessment.averageQuizPercent,
+            averageAssignmentPercent = assessment.averageAssignmentPercent
         )
     }
 

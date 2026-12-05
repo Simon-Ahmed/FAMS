@@ -147,3 +147,25 @@ This document tracks all enhancements made to the **Freshman Academic Management
 - `app/src/main/java/com/fams/app/data/repository/AcademicRepository.kt`, `firestore.rules`
 - `app/src/main/java/com/fams/app/ui/screens/teacher/TeacherViewModel.kt`, `TeacherClassTabs.kt`
 - `app/src/main/java/com/fams/app/ui/screens/student/StudentViewModel.kt`, `StudentScreens.kt`
+
+---
+
+## Milestone 6: Quiz/Assignment Early-Warning & Deadline Reminders (Proposal 6.1 + 6.5)
+**Status:** Implemented on `development` (pending commit/push)
+
+### Problem in Baseline
+- Early-warning checks only considered attendance and final grades, ignoring quiz results, assignment scores, and missed assignments.
+- Unsubmitted assignments due soon did not generate automated deadline reminder notifications or an assessment progress summary.
+
+### Enhancements Implemented
+1. **Assessment Risk & Progress Engine (`AcademicAnalytics.kt`)**
+   - Added `AssessmentSummary` and `evaluateAssessmentProgress` to compute quiz average %, graded assignment average %, missed assignment count, completed quizzes, and assignments due within 72 hours.
+   - Extended `StudentRiskAlert` / `evaluateStudentRisk` to flag missed assignments and quiz/assignment averages below `50%`.
+2. **Automated Deadline Reminders (`StudentViewModel.kt`)**
+   - Automatically creates deduplicated `deadline_reminder` `AppNotification` records for unsubmitted assignments due within 72 hours.
+3. **Assessment & Deadline Card (`StudentScreens.kt`)**
+   - Added the **Assessment & Deadline Status** card and expanded the **Academic Standing** risk reasons on `StudentHomeScreen`.
+
+### Key Files Modified
+- `app/src/main/java/com/fams/app/domain/analytics/AcademicAnalytics.kt`
+- `app/src/main/java/com/fams/app/ui/screens/student/StudentViewModel.kt`, `StudentScreens.kt`
