@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.rememberAsyncImagePainter
 import com.fams.app.domain.model.UserRole
-import com.fams.app.ui.components.AccessibilitySettingsCard
 import com.fams.app.ui.i18n.LocalAppStrings
 
 @Composable
@@ -97,10 +96,6 @@ fun LoginScreen(
                 color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
                 textAlign = TextAlign.Center
             )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            AccessibilitySettingsCard()
 
             Spacer(modifier = Modifier.height(40.dp))
 
@@ -233,10 +228,6 @@ fun LoginScreen(
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            AccessibilitySettingsCard()
 
             Spacer(modifier = Modifier.height(40.dp))
         }
