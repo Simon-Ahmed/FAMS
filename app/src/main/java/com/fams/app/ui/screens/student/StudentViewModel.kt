@@ -3,6 +3,7 @@ package com.fams.app.ui.screens.student
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.fams.app.data.offline.NetworkMonitor
 import com.fams.app.data.repository.AcademicRepository
 import com.fams.app.data.repository.NotesRepository
 import com.fams.app.data.repository.TodoRepository
@@ -283,6 +284,12 @@ class StudentViewModel(
     }
 
     fun startQuiz(quiz: Quiz) {
+        if (!NetworkMonitor.isOnline.value) {
+            _state.value = _state.value.copy(
+                errorMessage = "Internet connection is required to take a quiz."
+            )
+            return
+        }
         _state.value = _state.value.copy(activeQuiz = quiz)
     }
 

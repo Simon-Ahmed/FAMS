@@ -1,9 +1,13 @@
 package com.fams.app.data.repository
 
+import com.fams.app.data.offline.NetworkMonitor
 import com.fams.app.di.FirebaseModule
 import com.fams.app.domain.model.*
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
@@ -15,17 +19,26 @@ class AcademicRepository(
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
     private fun today() = dateFormat.format(Date())
 
+    private fun cacheSource(): Source =
+        if (NetworkMonitor.isOnline.value) Source.DEFAULT else Source.CACHE
+
+    private suspend fun Query.getCacheAware(): QuerySnapshot = try {
+        get(cacheSource()).await()
+    } catch (_: Exception) {
+        get(Source.CACHE).await()
+    }
+
     // ── Schedule entries for a teacher ───────────────────────────────────────
 
     suspend fun getScheduleForTeacher(teacherId: String): Result<List<ScheduleEntry>> {
         return try {
             val snap = db.collection("schedules")
-                .whereEqualTo("status", "published").get().await()
+                .whereEqualTo("status", "published").getCacheAware()
             if (snap.isEmpty) return Result.success(emptyList())
             val latest = snap.documents.maxByOrNull { it.getLong("publishedAt") ?: 0L }
                 ?: return Result.success(emptyList())
             val entries = db.collection("schedules").document(latest.id)
-                .collection("entries").whereEqualTo("teacherId", teacherId).get().await()
+                .collection("entries").whereEqualTo("teacherId", teacherId).getCacheAware()
             Result.success(entries.documents.map { mapEntry(it.id, latest.id, it.data) })
         } catch (e: Exception) { Result.failure(e) }
     }
@@ -33,12 +46,12 @@ class AcademicRepository(
     suspend fun getScheduleForSection(sectionId: String): Result<List<ScheduleEntry>> {
         return try {
             val snap = db.collection("schedules")
-                .whereEqualTo("status", "published").get().await()
+                .whereEqualTo("status", "published").getCacheAware()
             if (snap.isEmpty) return Result.success(emptyList())
             val latest = snap.documents.maxByOrNull { it.getLong("publishedAt") ?: 0L }
                 ?: return Result.success(emptyList())
             val entries = db.collection("schedules").document(latest.id)
-                .collection("entries").whereEqualTo("sectionId", sectionId).get().await()
+                .collection("entries").whereEqualTo("sectionId", sectionId).getCacheAware()
             Result.success(entries.documents.map { mapEntry(it.id, latest.id, it.data) })
         } catch (e: Exception) { Result.failure(e) }
     }
@@ -181,6 +194,9 @@ class AcademicRepository(
     }
 
     suspend fun checkInWithQrCode(rawInput: String, student: User): Result<AttendanceRecord> {
+        if (!NetworkMonitor.isOnline.value) {
+            return Result.failure(Exception("Internet connection is required for QR attendance check-in."))
+        }
         val cleanCode = rawInput.trim()
             .removePrefix("FAMS_ATT:")
             .trim()
@@ -250,7 +266,7 @@ class AcademicRepository(
     suspend fun getAttendanceForStudent(studentId: String): Result<List<AttendanceRecord>> {
         return try {
             val snap = db.collection("attendance")
-                .whereEqualTo("studentId", studentId).get().await()
+                .whereEqualTo("studentId", studentId).getCacheAware()
             Result.success(snap.documents.map { doc ->
                 AttendanceRecord(
                     id = doc.id,
@@ -273,7 +289,7 @@ class AcademicRepository(
             var query: com.google.firebase.firestore.Query = db.collection("attendance")
             if (sectionId != "All") query = query.whereEqualTo("sectionId", sectionId)
             if (!date.isNullOrBlank()) query = query.whereEqualTo("date", date)
-            val snap = query.get().await()
+            val snap = query.getCacheAware()
             Result.success(snap.documents.map { doc ->
                 AttendanceRecord(
                     id = doc.id,
@@ -350,7 +366,7 @@ class AcademicRepository(
     suspend fun getMaterialsForSection(sectionId: String): Result<List<Material>> {
         return try {
             val snap = db.collection("materials")
-                .whereEqualTo("sectionId", sectionId).get().await()
+                .whereEqualTo("sectionId", sectionId).getCacheAware()
             Result.success(snap.documents.map { doc ->
                 Material(id = doc.id,
                     title = doc.getString("title") ?: "",
@@ -391,7 +407,7 @@ class AcademicRepository(
     suspend fun getAssignmentsForSection(sectionId: String): Result<List<Assignment>> {
         return try {
             val snap = db.collection("assignments")
-                .whereEqualTo("sectionId", sectionId).get().await()
+                .whereEqualTo("sectionId", sectionId).getCacheAware()
             Result.success(snap.documents.map { doc ->
                 Assignment(id = doc.id,
                     title = doc.getString("title") ?: "",
@@ -471,7 +487,7 @@ class AcademicRepository(
         return try {
             val snap = db.collection("submissions")
                 .whereEqualTo("assignmentId", assignmentId)
-                .whereEqualTo("studentId", studentId).get().await()
+                .whereEqualTo("studentId", studentId).getCacheAware()
             if (snap.isEmpty) return Result.success(null)
             val doc = snap.documents.first()
             Result.success(Submission(id = doc.id,
@@ -489,7 +505,7 @@ class AcademicRepository(
 
     suspend fun getGradesForStudent(studentId: String): Result<List<Grade>> {
         return try {
-            val snap = db.collection("grades").whereEqualTo("studentId", studentId).get().await()
+            val snap = db.collection("grades").whereEqualTo("studentId", studentId).getCacheAware()
             Result.success(snap.documents.map { doc ->
                 Grade(id = doc.id, studentId = doc.getString("studentId") ?: "",
                     studentName = doc.getString("studentName") ?: "",
@@ -615,7 +631,7 @@ class AcademicRepository(
 
     suspend fun getAnnouncements(userId: String, role: String, sectionId: String): Result<List<Announcement>> {
         return try {
-            val snap = db.collection("announcements").get().await()
+            val snap = db.collection("announcements").getCacheAware()
             val all = snap.documents.map { doc ->
                 @Suppress("UNCHECKED_CAST")
                 val replies = (doc.get("replies") as? List<Map<String, Any>>)?.map {
@@ -747,7 +763,7 @@ class AcademicRepository(
 
     suspend fun getNotifications(userId: String): Result<List<AppNotification>> {
         return try {
-            val snap = db.collection("notifications").whereEqualTo("userId", userId).get().await()
+            val snap = db.collection("notifications").whereEqualTo("userId", userId).getCacheAware()
             Result.success(snap.documents.map { doc ->
                 AppNotification(id = doc.id, userId = doc.getString("userId") ?: "",
                     title = doc.getString("title") ?: "", body = doc.getString("body") ?: "",
@@ -771,7 +787,7 @@ class AcademicRepository(
 
     suspend fun getChatThreads(userId: String): Result<List<ChatThread>> {
         return try {
-            val snap = db.collection("chatThreads").whereArrayContains("participantIds", userId).get().await()
+            val snap = db.collection("chatThreads").whereArrayContains("participantIds", userId).getCacheAware()
             Result.success(snap.documents.map { doc ->
                 @Suppress("UNCHECKED_CAST")
                 val ids = doc.get("participantIds") as? List<String> ?: emptyList()
@@ -786,7 +802,7 @@ class AcademicRepository(
 
     suspend fun getMessages(threadId: String): Result<List<ChatMessage>> {
         return try {
-            val snap = db.collection("chatThreads").document(threadId).collection("messages").get().await()
+            val snap = db.collection("chatThreads").document(threadId).collection("messages").getCacheAware()
             Result.success(snap.documents.map { doc ->
                 ChatMessage(id = doc.id, senderId = doc.getString("senderId") ?: "",
                     senderName = doc.getString("senderName") ?: "",
@@ -799,6 +815,9 @@ class AcademicRepository(
     }
 
     suspend fun sendMessage(threadId: String, message: ChatMessage, otherUserName: String): Result<Unit> {
+        if (!NetworkMonitor.isOnline.value) {
+            return Result.failure(Exception("Internet connection is required to send chat messages."))
+        }
         return try {
             val threadRef = db.collection("chatThreads").document(threadId)
             val now = System.currentTimeMillis()
@@ -841,7 +860,7 @@ class AcademicRepository(
 
     suspend fun getQuizzesForSection(sectionId: String): Result<List<Quiz>> {
         return try {
-            val snap = db.collection("quizzes").whereEqualTo("sectionId", sectionId).get().await()
+            val snap = db.collection("quizzes").whereEqualTo("sectionId", sectionId).getCacheAware()
             Result.success(snap.documents.map { mapQuiz(it.id, it.data) })
         } catch (e: Exception) { Result.failure(e) }
     }
@@ -878,6 +897,9 @@ class AcademicRepository(
     }
 
     suspend fun submitQuizSession(session: QuizSession): Result<Unit> {
+        if (!NetworkMonitor.isOnline.value) {
+            return Result.failure(Exception("Internet connection is required to submit a quiz."))
+        }
         return try {
             db.collection("quizSessions").add(mapOf("quizId" to session.quizId,
                 "studentId" to session.studentId, "studentName" to session.studentName,

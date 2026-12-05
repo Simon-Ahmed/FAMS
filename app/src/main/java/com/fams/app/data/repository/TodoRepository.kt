@@ -1,7 +1,9 @@
 package com.fams.app.data.repository
 
+import com.fams.app.data.offline.NetworkMonitor
 import com.fams.app.domain.model.TodoItem
 import com.fams.app.di.FirebaseModule
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
 
 class TodoRepository {
@@ -9,7 +11,12 @@ class TodoRepository {
 
     suspend fun getTodos(userId: String): Result<List<TodoItem>> {
         return try {
-            val snap = db.collection("todos").whereEqualTo("userId", userId).get().await()
+            val source = if (NetworkMonitor.isOnline.value) Source.DEFAULT else Source.CACHE
+            val snap = try {
+                db.collection("todos").whereEqualTo("userId", userId).get(source).await()
+            } catch (_: Exception) {
+                db.collection("todos").whereEqualTo("userId", userId).get(Source.CACHE).await()
+            }
             Result.success(snap.documents.map { doc ->
                 TodoItem(id = doc.id,
                     userId = doc.getString("userId") ?: "",

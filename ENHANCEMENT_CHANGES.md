@@ -80,15 +80,19 @@ This document tracks all enhancements made to the **Freshman Academic Management
    - Configured a 100 MB `persistentCacheSettings` local disk cache so schedules, grades, attendance, assignments, announcements, and notes/to-dos stay accessible offline and queued writes sync automatically when reconnected.
 2. **Offline Login & Session Continuity (`OfflineSessionStore.kt`, `AuthRepository.kt`)**
    - Caches the user profile and a salted SHA-256 credential hash on successful online login so previously signed-in users can log in offline and resume their dashboard.
-3. **Connectivity Monitor & Offline Banner (`NetworkMonitor.kt`, `OfflineStatusBanner.kt`, `MainActivity.kt`)**
+3. **Connectivity Monitor, Offline Cache Reads & Security Guards (`NetworkMonitor.kt`, `AcademicRepository.kt`, `UserRepository.kt`, `OfflineStatusBanner.kt`, `MainActivity.kt`)**
    - Added live `ConnectivityManager` monitoring (`ACCESS_NETWORK_STATE`) and a localized English/Amharic offline banner at the top of the app.
+   - Added cache-aware reads (`Source.CACHE` when offline) in `AcademicRepository`, `NotesRepository`, and `TodoRepository` so schedules, grades, attendance, assignments, announcements, notes, and to-dos load instantaneously offline.
+   - Added explicit online-only guards for QR attendance check-in, live quiz taking/submission, sending chat messages, and coordinator user management.
 
 ### Key Files Added / Modified
 - `app/src/main/java/com/fams/app/data/offline/NetworkMonitor.kt` (new)
 - `app/src/main/java/com/fams/app/data/offline/OfflineSessionStore.kt` (new)
 - `app/src/main/java/com/fams/app/ui/components/OfflineStatusBanner.kt` (new)
 - `app/src/main/java/com/fams/app/FAMSApplication.kt`, `MainActivity.kt`, `AndroidManifest.xml`
-- `app/src/main/java/com/fams/app/di/FirebaseModule.kt`, `data/repository/AuthRepository.kt`, `ui/i18n/FamsStrings.kt`, `ScheduleScreen.kt`
+- `app/src/main/java/com/fams/app/di/FirebaseModule.kt`, `ui/i18n/FamsStrings.kt`
+- `app/src/main/java/com/fams/app/data/repository/AuthRepository.kt`, `AcademicRepository.kt`, `NotesRepository.kt`, `TodoRepository.kt`, `UserRepository.kt`
+- `app/src/main/java/com/fams/app/ui/screens/student/StudentViewModel.kt`, `ScheduleScreen.kt`
 
 ---
 
@@ -232,12 +236,16 @@ This document tracks all enhancements made to the **Freshman Academic Management
    - Configured a 100 MB `persistentCacheSettings` local disk cache so schedules, grades, attendance, assignments, announcements, and notes/to-dos stay accessible offline and queued writes sync automatically when reconnected.
 2. **Offline Login & Session Continuity (`OfflineSessionStore.kt`, `AuthRepository.kt`)**
    - Caches the user profile and a salted SHA-256 credential hash on successful online login so previously signed-in users can log in offline and resume their dashboard.
-3. **Connectivity Monitor & Offline Banner (`NetworkMonitor.kt`, `OfflineStatusBanner.kt`, `MainActivity.kt`)**
+3. **Connectivity Monitor, Offline Cache Reads & Security Guards (`NetworkMonitor.kt`, `AcademicRepository.kt`, `UserRepository.kt`, `OfflineStatusBanner.kt`, `MainActivity.kt`)**
    - Added live `ConnectivityManager` monitoring (`ACCESS_NETWORK_STATE`) and a localized English/Amharic offline banner at the top of the app.
+   - Added cache-aware reads (`Source.CACHE` when offline) in `AcademicRepository`, `NotesRepository`, and `TodoRepository` so schedules, grades, attendance, assignments, announcements, notes, and to-dos load instantaneously offline.
+   - Added explicit online-only guards for QR attendance check-in, live quiz taking/submission, sending chat messages, and coordinator user management.
 
 ### Key Files Added / Modified
 - `app/src/main/java/com/fams/app/data/offline/NetworkMonitor.kt` (new)
 - `app/src/main/java/com/fams/app/data/offline/OfflineSessionStore.kt` (new)
 - `app/src/main/java/com/fams/app/ui/components/OfflineStatusBanner.kt` (new)
 - `app/src/main/java/com/fams/app/FAMSApplication.kt`, `MainActivity.kt`, `AndroidManifest.xml`
-- `app/src/main/java/com/fams/app/di/FirebaseModule.kt`, `data/repository/AuthRepository.kt`, `ui/i18n/FamsStrings.kt`
+- `app/src/main/java/com/fams/app/di/FirebaseModule.kt`, `ui/i18n/FamsStrings.kt`
+- `app/src/main/java/com/fams/app/data/repository/AuthRepository.kt`, `AcademicRepository.kt`, `NotesRepository.kt`, `TodoRepository.kt`, `UserRepository.kt`
+- `app/src/main/java/com/fams/app/ui/screens/student/StudentViewModel.kt`

@@ -1,5 +1,6 @@
 package com.fams.app.data.repository
 
+import com.fams.app.data.offline.NetworkMonitor
 import com.fams.app.di.FirebaseModule
 import com.fams.app.domain.model.User
 import com.fams.app.domain.model.UserRole
@@ -45,6 +46,9 @@ class UserRepository(
         specialization: String = "",
         sectionId: String = ""
     ): Result<String> {
+        if (!NetworkMonitor.isOnline.value) {
+            return Result.failure(Exception("Internet connection is required for user registration."))
+        }
         val normalizedEmail = email.trim().lowercase()
         val trimmedName = fullName.trim()
         val trimmedPhone = phone.trim()
@@ -171,6 +175,9 @@ class UserRepository(
     }
 
     suspend fun promoteToClassRep(uid: String): Result<Unit> {
+        if (!NetworkMonitor.isOnline.value) {
+            return Result.failure(Exception("Internet connection is required for role changes."))
+        }
         return try {
             firestore.collection("users").document(uid)
                 .update("role", UserRole.CLASS_REP.value).await()
@@ -179,6 +186,9 @@ class UserRepository(
     }
 
     suspend fun demoteToStudent(uid: String): Result<Unit> {
+        if (!NetworkMonitor.isOnline.value) {
+            return Result.failure(Exception("Internet connection is required for role changes."))
+        }
         return try {
             firestore.collection("users").document(uid)
                 .update("role", UserRole.STUDENT.value).await()
@@ -187,6 +197,9 @@ class UserRepository(
     }
 
     suspend fun moveStudentToSection(uid: String, sectionId: String): Result<Unit> {
+        if (!NetworkMonitor.isOnline.value) {
+            return Result.failure(Exception("Internet connection is required to move sections."))
+        }
         return try {
             firestore.collection("users").document(uid)
                 .update("sectionId", sectionId).await()
