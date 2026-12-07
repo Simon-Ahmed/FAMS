@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.fams.app.ui.components.AccessibilitySettingsCard
 import com.fams.app.ui.i18n.LocalAppStrings
 
 enum class CoordinatorTab(
@@ -77,12 +78,31 @@ fun CoordinatorDashboard(
     }
 
     val tabs = CoordinatorTab.entries
+    var showAccessibilitySheet by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(selectedTab.label) },
+                title = {
+                    Column {
+                        Text(
+                            text = "ደብረ ብርሃን ዩኒቨርሲቲ • DEBRE BIRHAN UNIVERSITY",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                        )
+                        Text(
+                            text = "FAMS Coordinator • ${selectedTab.label}",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                },
                 actions = {
+                    IconButton(onClick = { showAccessibilitySheet = true }) {
+                        Icon(
+                            imageVector = Icons.Default.AccessibilityNew,
+                            contentDescription = "Accessibility & Language"
+                        )
+                    }
                     IconButton(onClick = onThemeToggle) {
                         Icon(
                             imageVector = if (isDarkTheme) Icons.Default.LightMode
@@ -126,12 +146,23 @@ fun CoordinatorDashboard(
         Box(modifier = Modifier.padding(padding)) {
             saveableStateHolder.SaveableStateProvider(selectedTab) {
                 when (selectedTab) {
-                    CoordinatorTab.Home -> CoordinatorHomeTab(uiState)
+                    CoordinatorTab.Home -> CoordinatorHomeTab(
+                        uiState = uiState,
+                        onNavigateToAttendance = { selectedTab = CoordinatorTab.Attendance }
+                    )
                     CoordinatorTab.Users -> CoordinatorUsersTab(uiState, viewModel)
                     CoordinatorTab.Sections -> SectionsTab(uiState, viewModel)
                     CoordinatorTab.Attendance -> CoordinatorAttendanceTab(uiState, viewModel)
                     CoordinatorTab.Schedule -> ScheduleScreen()
                 }
+            }
+        }
+    }
+
+    if (showAccessibilitySheet) {
+        ModalBottomSheet(onDismissRequest = { showAccessibilitySheet = false }) {
+            Box(modifier = Modifier.padding(16.dp)) {
+                AccessibilitySettingsCard()
             }
         }
     }

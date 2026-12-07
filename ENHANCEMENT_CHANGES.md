@@ -92,7 +92,24 @@ This document tracks all enhancements made to the **Freshman Academic Management
 - `app/src/main/java/com/fams/app/FAMSApplication.kt`, `MainActivity.kt`, `AndroidManifest.xml`
 - `app/src/main/java/com/fams/app/di/FirebaseModule.kt`, `ui/i18n/FamsStrings.kt`
 - `app/src/main/java/com/fams/app/data/repository/AuthRepository.kt`, `AcademicRepository.kt`, `NotesRepository.kt`, `TodoRepository.kt`, `UserRepository.kt`
-- `app/src/main/java/com/fams/app/ui/screens/student/StudentViewModel.kt`, `ScheduleScreen.kt`
+- `app/src/main/java/com/fams/app/ui/screens/student/StudentViewModel.kt`
+
+---
+
+## Milestone 9: DBU Branded Theme & Coordinator Home Redesign (Proposal 6.2)
+**Status:** Implemented on `development`
+
+### Enhancements Implemented
+1. **Debre Birhan University Color Palette (`Color.kt`, `Theme.kt`)**
+   - Updated Material 3 Light and Dark color schemes to DBU Blue/Cyan (`#0088C2`), Gold (`#D4A017`), and high-contrast Dark Slate (`#0B1520` / `#122130`) surfaces.
+2. **Unified `FamsStatCard` & Coordinator Home Layout (`StatCard.kt`, `CoordinatorDashboard.kt`, `CoordinatorHomeTab.kt`)**
+   - Added subtle outlined card borders across `FamsStatCard` and `CoordinatorHomeTab`.
+   - Added DBU-branded TopAppBar (`ደብረ ብርሃን ዩኒቨርሲቲ • DEBRE BIRHAN UNIVERSITY`), TopAppBar Accessibility/Language sheet trigger, actionable **At-Risk Students (<75%) • Tap to Warn** banner, compact Schedule & Complaints rows, circular Attendance Rate gauge, and Section Capacity overview.
+
+### Key Files Modified
+- `app/src/main/java/com/fams/app/ui/theme/Color.kt`, `Theme.kt`
+- `app/src/main/java/com/fams/app/ui/components/StatCard.kt`
+- `app/src/main/java/com/fams/app/ui/screens/coordinator/CoordinatorDashboard.kt`, `CoordinatorHomeTab.kt`, `ScheduleScreen.kt`
 
 ---
 
@@ -252,3 +269,20 @@ This document tracks all enhancements made to the **Freshman Academic Management
 - `app/src/main/java/com/fams/app/di/FirebaseModule.kt`, `ui/i18n/FamsStrings.kt`
 - `app/src/main/java/com/fams/app/data/repository/AuthRepository.kt`, `AcademicRepository.kt`, `NotesRepository.kt`, `TodoRepository.kt`, `UserRepository.kt`
 - `app/src/main/java/com/fams/app/ui/screens/student/StudentViewModel.kt`
+
+---
+
+## Milestone 9: DBU Branded Theme & Coordinator Home Redesign (Proposal 6.2)
+**Status:** Implemented on `development`
+
+### Enhancements Implemented
+1. **Debre Birhan University Color Palette (`Color.kt`, `Theme.kt`)**
+   - Updated Material 3 Light and Dark color schemes to DBU Blue/Cyan (`#0088C2`), Gold (`#D4A017`), and high-contrast Dark Slate (`#0B1520` / `#122130`) surfaces.
+2. **Unified `FamsStatCard` & Coordinator Home Layout (`StatCard.kt`, `CoordinatorDashboard.kt`, `CoordinatorHomeTab.kt`)**
+   - Added subtle outlined card borders across `FamsStatCard` and `CoordinatorHomeTab`.
+   - Added DBU-branded TopAppBar (`ደብረ ብርሃን ዩኒቨርሲቲ • DEBRE BIRHAN UNIVERSITY`), TopAppBar Accessibility/Language sheet trigger, actionable **At-Risk Students (<75%) • Tap to Warn** banner, compact Schedule & Complaints rows, circular Attendance Rate gauge, and Section Capacity overview.
+
+### Key Files Modified
+- `app/src/main/java/com/fams/app/ui/theme/Color.kt`, `Theme.kt`
+- `app/src/main/java/com/fams/app/ui/components/StatCard.kt`
+- `app/src/main/java/com/fams/app/ui/screens/coordinator/CoordinatorDashboard.kt`, `CoordinatorHomeTab.kt`
