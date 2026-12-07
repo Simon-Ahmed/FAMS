@@ -32,6 +32,8 @@ data class TeacherUiState(
     val sectionStudents: List<User> = emptyList(),
     val availableUsers: List<User> = emptyList(),  // users this teacher can chat with
     val activeQrSession: AttendanceSession? = null,
+    val qrSessionCheckIns: List<AttendanceRecord> = emptyList(),
+    val todayClassAttendance: List<AttendanceRecord> = emptyList(),
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val successMessage: String? = null,
@@ -48,6 +50,8 @@ class TeacherViewModel(
 
     private val _state = MutableStateFlow(TeacherUiState())
     val state: StateFlow<TeacherUiState> = _state.asStateFlow()
+
+    private var qrObserverJob: kotlinx.coroutines.Job? = null
 
     private val dayFormat = SimpleDateFormat("EEEE", Locale.getDefault())
     private fun todayName() = dayFormat.format(Date())
@@ -108,10 +112,22 @@ class TeacherViewModel(
         }
     }
 
-    fun submitAttendance(records: List<AttendanceRecord>) {
+    fun loadTodayClassAttendance(sectionId: String, subjectId: String, date: String) {
         viewModelScope.launch {
-            repo.submitAttendance(records).fold(
-                onSuccess = { _state.value = _state.value.copy(successMessage = "Attendance saved") },
+            val existing = repo.getAttendanceForClassDate(sectionId, subjectId, date)
+                .getOrElse { emptyList() }
+            _state.value = _state.value.copy(todayClassAttendance = existing)
+        }
+    }
+
+    fun submitAttendance(records: List<AttendanceRecord>, allowUpdate: Boolean = false) {
+        viewModelScope.launch {
+            repo.submitAttendance(records, allowUpdate = allowUpdate).fold(
+                onSuccess = {
+                    _state.value = _state.value.copy(
+                        successMessage = if (allowUpdate) "Attendance updated" else "Attendance saved"
+                    )
+                },
                 onFailure = { _state.value = _state.value.copy(errorMessage = it.message) }
             )
         }
@@ -128,10 +144,17 @@ class TeacherViewModel(
                 subjectName = entry.subjectName
             ).fold(
                 onSuccess = { session ->
+                    qrObserverJob?.cancel()
                     _state.value = _state.value.copy(
                         activeQrSession = session,
+                        qrSessionCheckIns = emptyList(),
                         successMessage = "QR session ${session.code} started"
                     )
+                    qrObserverJob = viewModelScope.launch {
+                        repo.observeSessionCheckIns(session.id).collect { checkIns ->
+                            _state.value = _state.value.copy(qrSessionCheckIns = checkIns)
+                        }
+                    }
                 },
                 onFailure = { e ->
                     _state.value = _state.value.copy(errorMessage = e.message ?: "Failed to start QR session")
@@ -142,9 +165,34 @@ class TeacherViewModel(
 
     fun closeQrSession() {
         val session = _state.value.activeQrSession ?: return
+        qrObserverJob?.cancel()
         viewModelScope.launch {
             repo.closeAttendanceSession(session.id)
-            _state.value = _state.value.copy(activeQrSession = null)
+            _state.value = _state.value.copy(activeQrSession = null, qrSessionCheckIns = emptyList())
+        }
+    }
+
+    fun finalizeQrSessionWithAbsents() {
+        val session = _state.value.activeQrSession ?: return
+        val students = _state.value.sectionStudents
+        qrObserverJob?.cancel()
+        viewModelScope.launch {
+            repo.finalizeQrSessionWithAbsents(session, students).fold(
+                onSuccess = { absentCount ->
+                    _state.value = _state.value.copy(
+                        activeQrSession = null,
+                        qrSessionCheckIns = emptyList(),
+                        successMessage = "Session closed; $absentCount absent student(s) recorded"
+                    )
+                },
+                onFailure = { e ->
+                    _state.value = _state.value.copy(
+                        activeQrSession = null,
+                        qrSessionCheckIns = emptyList(),
+                        errorMessage = e.message ?: "Failed to finalize session"
+                    )
+                }
+            )
         }
     }
 

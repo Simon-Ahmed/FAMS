@@ -8,6 +8,9 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
@@ -104,21 +107,26 @@ class AcademicRepository(
     ): String = "${studentId}_${sectionId}_${subjectId}_${date}"
         .replace(Regex("[^A-Za-z0-9_-]"), "_")
 
-    suspend fun submitAttendance(records: List<AttendanceRecord>): Result<Unit> {
+    suspend fun submitAttendance(
+        records: List<AttendanceRecord>,
+        allowUpdate: Boolean = false
+    ): Result<Unit> {
         if (records.isEmpty()) return Result.success(Unit)
         return try {
             val first = records.first()
-            val existing = db.collection("attendance")
-                .whereEqualTo("sectionId", first.sectionId)
-                .whereEqualTo("subjectId", first.subjectId)
-                .whereEqualTo("date", first.date)
-                .limit(1)
-                .get()
-                .await()
-            if (!existing.isEmpty) {
-                return Result.failure(
-                    Exception("Attendance already submitted for ${first.subjectName} on ${first.date}.")
-                )
+            if (!allowUpdate) {
+                val existing = db.collection("attendance")
+                    .whereEqualTo("sectionId", first.sectionId)
+                    .whereEqualTo("subjectId", first.subjectId)
+                    .whereEqualTo("date", first.date)
+                    .limit(1)
+                    .get()
+                    .await()
+                if (!existing.isEmpty) {
+                    return Result.failure(
+                        Exception("Attendance already submitted for ${first.subjectName} on ${first.date}.")
+                    )
+                }
             }
 
             val batch = db.batch()
@@ -134,6 +142,94 @@ class AcademicRepository(
             }
             batch.commit().await()
             Result.success(Unit)
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
+    suspend fun getAttendanceForClassDate(
+        sectionId: String,
+        subjectId: String,
+        date: String
+    ): Result<List<AttendanceRecord>> {
+        return try {
+            val snap = db.collection("attendance")
+                .whereEqualTo("sectionId", sectionId)
+                .whereEqualTo("subjectId", subjectId)
+                .whereEqualTo("date", date)
+                .getCacheAware()
+            Result.success(snap.documents.map { doc ->
+                AttendanceRecord(
+                    id = doc.id,
+                    studentId = doc.getString("studentId") ?: "",
+                    studentName = doc.getString("studentName") ?: "",
+                    teacherId = doc.getString("teacherId") ?: "",
+                    sectionId = doc.getString("sectionId") ?: "",
+                    subjectId = doc.getString("subjectId") ?: "",
+                    subjectName = doc.getString("subjectName") ?: "",
+                    date = doc.getString("date") ?: "",
+                    status = AttendanceStatus.from(doc.getString("status") ?: ""),
+                    sessionId = doc.getString("sessionId") ?: ""
+                )
+            })
+        } catch (e: Exception) { Result.failure(e) }
+    }
+
+    fun observeSessionCheckIns(sessionId: String): Flow<List<AttendanceRecord>> = callbackFlow {
+        val registration = db.collection("attendance")
+            .whereEqualTo("sessionId", sessionId)
+            .addSnapshotListener { snap, _ ->
+                if (snap == null) return@addSnapshotListener
+                val records = snap.documents.map { doc ->
+                    AttendanceRecord(
+                        id = doc.id,
+                        studentId = doc.getString("studentId") ?: "",
+                        studentName = doc.getString("studentName") ?: "",
+                        teacherId = doc.getString("teacherId") ?: "",
+                        sectionId = doc.getString("sectionId") ?: "",
+                        subjectId = doc.getString("subjectId") ?: "",
+                        subjectName = doc.getString("subjectName") ?: "",
+                        date = doc.getString("date") ?: "",
+                        status = AttendanceStatus.from(doc.getString("status") ?: ""),
+                        sessionId = doc.getString("sessionId") ?: ""
+                    )
+                }.sortedBy { it.studentName }
+                trySend(records)
+            }
+        awaitClose { registration.remove() }
+    }
+
+    suspend fun finalizeQrSessionWithAbsents(
+        session: AttendanceSession,
+        sectionStudents: List<User>
+    ): Result<Int> {
+        return try {
+            closeAttendanceSession(session.id)
+            val existing = getAttendanceForClassDate(session.sectionId, session.subjectId, session.date)
+                .getOrElse { emptyList() }
+            val recordedIds = existing.map { it.studentId }.toSet()
+            val missingStudents = sectionStudents.filter { it.uid !in recordedIds }
+            if (missingStudents.isNotEmpty()) {
+                val batch = db.batch()
+                missingStudents.forEach { student ->
+                    val docId = attendanceDocId(student.uid, session.sectionId, session.subjectId, session.date)
+                    val ref = db.collection("attendance").document(docId)
+                    batch.set(
+                        ref,
+                        mapOf(
+                            "studentId" to student.uid,
+                            "studentName" to student.fullName,
+                            "teacherId" to session.teacherId,
+                            "sectionId" to session.sectionId,
+                            "subjectId" to session.subjectId,
+                            "subjectName" to session.subjectName,
+                            "date" to session.date,
+                            "status" to AttendanceStatus.ABSENT.value,
+                            "sessionId" to session.id
+                        )
+                    )
+                }
+                batch.commit().await()
+            }
+            Result.success(missingStudents.size)
         } catch (e: Exception) { Result.failure(e) }
     }
 
@@ -307,9 +403,37 @@ class AcademicRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
+    private fun teacherAttendanceDocId(
+        teacherId: String,
+        sectionId: String,
+        subjectId: String,
+        date: String
+    ): String = "${teacherId}_${sectionId}_${subjectId}_${date}"
+        .replace(Regex("[^A-Za-z0-9_-]"), "_")
+
     suspend fun submitTeacherAttendance(record: TeacherAttendanceRecord): Result<Unit> {
         return try {
-            db.collection("teacherAttendance").add(mapOf(
+            val existing = db.collection("teacherAttendance")
+                .whereEqualTo("teacherId", record.teacherId)
+                .whereEqualTo("sectionId", record.sectionId)
+                .whereEqualTo("subjectId", record.subjectId)
+                .whereEqualTo("date", record.date)
+                .limit(1)
+                .get()
+                .await()
+            if (!existing.isEmpty) {
+                return Result.failure(
+                    Exception("Teacher attendance already marked for ${record.subjectName} on ${record.date}.")
+                )
+            }
+
+            val docId = teacherAttendanceDocId(
+                record.teacherId,
+                record.sectionId,
+                record.subjectId,
+                record.date
+            )
+            db.collection("teacherAttendance").document(docId).set(mapOf(
                 "teacherId" to record.teacherId, "teacherName" to record.teacherName,
                 "sectionId" to record.sectionId, "subjectId" to record.subjectId,
                 "subjectName" to record.subjectName, "date" to record.date,

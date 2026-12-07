@@ -153,20 +153,22 @@ This document tracks all enhancements made to the **Freshman Academic Management
 ---
 
 ## Milestone 5: Enhanced Attendance Management (Proposal 6.3)
-**Status:** Implemented on `development` (pending commit/push)
+**Status:** Completed & Enhanced on `development`
 
 ### Problem in Baseline
-- `AcademicRepository.submitAttendance` generated random Firestore document IDs, allowing teachers to accidentally submit duplicate attendance records for the same class and date.
-- Attendance had no QR-based or timed session check-in flow for students.
+- `AcademicRepository.submitAttendance` and `submitTeacherAttendance` generated random Firestore document IDs, allowing duplicate attendance records for the same class and date.
+- Attendance had no QR-based session check-in, live check-in roster, or roll-call pre-loading.
 
 ### Enhancements Implemented
 1. **Duplicate Attendance Prevention (`AcademicRepository.kt`, `firestore.rules`)**
-   - Enforced deterministic `attendance` document IDs (`<studentId>_<sectionId>_<subjectId>_<date>`) and pre-submission checks so the same class/date cannot be submitted twice.
+   - Enforced deterministic document IDs (`<studentId>_<sectionId>_<subjectId>_<date>` and `<teacherId>_<sectionId>_<subjectId>_<date>`) and pre-submission checks for both student and Class Rep teacher attendance.
    - Enforced `!exists(...)` on student/class-rep `attendance` writes in `firestore.rules`.
-2. **QR-Based Attendance Sessions (`Academic.kt`, `QrCodeGenerator.kt`, `TeacherClassTabs.kt`, `StudentScreens.kt`)**
-   - Added `AttendanceSession` (`attendanceSessions` collection) with 6-character session codes and 15-minute expiry.
-   - Added `QrCodeGenerator` (using bundled iTextG QR encoder) so teachers can start a live QR Attendance Session from `AttendanceTab`.
-   - Added **QR Check-In** in `StudentAttendanceTab` (`StudentViewModel.checkInWithQrCode`) with section, expiry, and duplicate check-in validation.
+2. **Pre-Loaded Today's Roll Call & Edit Mode (`TeacherViewModel.kt`, `TeacherClassTabs.kt`)**
+   - Opening a class loads existing today's records (`getAttendanceForClassDate`), preserves QR check-ins, tags QR-checked students, and switches to **Update Attendance** mode (`allowUpdate = true`).
+3. **Live QR Session Roster, Auto-Absent & Camera Scan (`QrCodeGenerator.kt`, `TeacherClassTabs.kt`, `StudentScreens.kt`)**
+   - Added `AttendanceSession` (`attendanceSessions` collection) with scannable QR code + 6-character code + 15-minute expiry.
+   - Added real-time `observeSessionCheckIns` listener on the Teacher's QR dialog (`Checked in: X / Y`) and **Close & Mark Absent** (`finalizeQrSessionWithAbsents`).
+   - Added **Scan QR Code with Camera** (`play-services-code-scanner`) in Student `QR Check-In` dialog with 6-character code fallback.
 
 ### Key Files Added / Modified
 - `app/src/main/java/com/fams/app/ui/components/QrCodeGenerator.kt` (new)
@@ -174,6 +176,7 @@ This document tracks all enhancements made to the **Freshman Academic Management
 - `app/src/main/java/com/fams/app/data/repository/AcademicRepository.kt`, `firestore.rules`
 - `app/src/main/java/com/fams/app/ui/screens/teacher/TeacherViewModel.kt`, `TeacherClassTabs.kt`
 - `app/src/main/java/com/fams/app/ui/screens/student/StudentViewModel.kt`, `StudentScreens.kt`
+- `gradle/libs.versions.toml`, `app/build.gradle.kts`
 
 ---
 

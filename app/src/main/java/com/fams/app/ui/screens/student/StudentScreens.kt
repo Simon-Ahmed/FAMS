@@ -24,6 +24,9 @@ import com.fams.app.domain.model.*
 import com.fams.app.ui.components.AccessibilitySettingsCard
 import com.fams.app.ui.components.FamsStatCard
 import com.fams.app.ui.i18n.LocalAppStrings
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -624,13 +627,43 @@ fun StudentAttendanceTab(state: StudentUiState, viewModel: StudentViewModel, sub
     }
 
     if (showQrDialog) {
+        val context = LocalContext.current
         var sessionCode by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showQrDialog = false },
             title = { Text("QR Attendance Check-In") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Enter the 6-character session code shown on your teacher's QR screen.",
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = {
+                            val options = GmsBarcodeScannerOptions.Builder()
+                                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                                .enableAutoZoom()
+                                .build()
+                            GmsBarcodeScanning.getClient(context, options)
+                                .startScan()
+                                .addOnSuccessListener { barcode ->
+                                    val raw = barcode.rawValue ?: ""
+                                    if (raw.isNotBlank()) {
+                                        viewModel.checkInWithQrCode(raw)
+                                        showQrDialog = false
+                                    }
+                                }
+                                .addOnFailureListener { e ->
+                                    Toast.makeText(
+                                        context,
+                                        "Camera scan unavailable: ${e.message}",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Scan QR Code with Camera")
+                    }
+                    Text("Or enter the 6-character session code:",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(

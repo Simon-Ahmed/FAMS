@@ -29,13 +29,22 @@ fun AttendanceTab(state: TeacherUiState, viewModel: TeacherViewModel, sectionId:
     var selectedEntry by remember { mutableStateOf<ScheduleEntry?>(null) }
     val attendanceMap = remember { mutableStateMapOf<String, AttendanceStatus>() }
 
+    LaunchedEffect(selectedEntry, state.todayClassAttendance, state.sectionStudents) {
+        if (selectedEntry != null) {
+            val existingByStudent = state.todayClassAttendance.associateBy { it.studentId }
+            state.sectionStudents.forEach { s ->
+                attendanceMap[s.uid] = existingByStudent[s.uid]?.status ?: AttendanceStatus.PRESENT
+            }
+        }
+    }
+
     if (selectedEntry == null) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Select class to take attendance", style = MaterialTheme.typography.titleMedium) }
             items(todaySubjects) { entry ->
                 Card(modifier = Modifier.fillMaxWidth(), onClick = {
                     selectedEntry = entry
-                    state.sectionStudents.forEach { s -> attendanceMap[s.uid] = AttendanceStatus.PRESENT }
+                    viewModel.loadTodayClassAttendance(sectionId, entry.subjectId, today)
                 }) {
                     Row(modifier = Modifier.padding(16.dp).fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -60,21 +69,39 @@ fun AttendanceTab(state: TeacherUiState, viewModel: TeacherViewModel, sectionId:
         }
     } else {
         val entry = selectedEntry!!
+        val existingByStudent = state.todayClassAttendance.associateBy { it.studentId }
+        val hasExistingToday = existingByStudent.isNotEmpty()
         Column(modifier = Modifier.fillMaxSize()) {
             Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { selectedEntry = null }) { Icon(Icons.Default.ArrowBack, null) }
-                Text("${entry.subjectName} Attendance", style = MaterialTheme.typography.titleMedium)
+                Column {
+                    Text("${entry.subjectName} Attendance", style = MaterialTheme.typography.titleMedium)
+                    if (hasExistingToday) {
+                        Text(
+                            "Existing records loaded for $today (Edit mode)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             }
             LazyColumn(modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(state.sectionStudents) { student ->
                     val status = attendanceMap[student.uid] ?: AttendanceStatus.PRESENT
+                    val existingRec = existingByStudent[student.uid]
+                    val viaQr = existingRec != null && !existingRec.sessionId.endsWith(today)
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Row(modifier = Modifier.padding(12.dp).fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {
-                            Text(student.fullName, style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(student.fullName, style = MaterialTheme.typography.bodyMedium)
+                                if (viaQr) {
+                                    Text("Checked in via QR", style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 listOf(AttendanceStatus.PRESENT to "P",
                                     AttendanceStatus.ABSENT to "A",
@@ -95,11 +122,14 @@ fun AttendanceTab(state: TeacherUiState, viewModel: TeacherViewModel, sectionId:
                         sectionId = sectionId, subjectId = entry.subjectId,
                         subjectName = entry.subjectName, date = today,
                         status = attendanceMap[student.uid] ?: AttendanceStatus.PRESENT,
-                        sessionId = "${entry.subjectId}_$today")
+                        sessionId = existingByStudent[student.uid]?.sessionId?.ifBlank { "${entry.subjectId}_$today" }
+                            ?: "${entry.subjectId}_$today")
                 }
-                viewModel.submitAttendance(records)
+                viewModel.submitAttendance(records, allowUpdate = hasExistingToday)
                 selectedEntry = null
-            }, modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text("Submit Attendance") }
+            }, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                Text(if (hasExistingToday) "Update Attendance" else "Submit Attendance")
+            }
         }
     }
 
@@ -123,7 +153,7 @@ fun AttendanceTab(state: TeacherUiState, viewModel: TeacherViewModel, sectionId:
                         Image(
                             bitmap = qrBitmap.asImageBitmap(),
                             contentDescription = "Attendance QR Code",
-                            modifier = Modifier.size(200.dp)
+                            modifier = Modifier.size(180.dp)
                         )
                     }
                     Text(
@@ -132,14 +162,33 @@ fun AttendanceTab(state: TeacherUiState, viewModel: TeacherViewModel, sectionId:
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Students can scan or enter this code before $expiresText.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "Checked in: ${state.qrSessionCheckIns.size} / ${state.sectionStudents.size}  •  Expires $expiresText",
+                        style = MaterialTheme.typography.labelLarge
                     )
+                    if (state.qrSessionCheckIns.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            state.qrSessionCheckIns.take(5).forEach { rec ->
+                                Text("• ${rec.studentName}", style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (state.qrSessionCheckIns.size > 5) {
+                                Text("...and ${state.qrSessionCheckIns.size - 5} more",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
                 }
             },
+            dismissButton = {
+                OutlinedButton(onClick = { viewModel.closeQrSession() }) { Text("Close Only") }
+            },
             confirmButton = {
-                Button(onClick = { viewModel.closeQrSession() }) { Text("Close Session") }
+                Button(onClick = { viewModel.finalizeQrSessionWithAbsents() }) {
+                    Text("Close & Mark Absent")
+                }
             }
         )
     }

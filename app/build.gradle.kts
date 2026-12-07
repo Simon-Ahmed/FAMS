@@ -97,5 +97,8 @@ dependencies {
     // iTextG for PDF
     implementation(libs.itextg)
 
+    // Google Code Scanner for QR attendance
+    implementation(libs.play.services.code.scanner)
+
     debugImplementation(libs.androidx.ui.tooling)
 }
