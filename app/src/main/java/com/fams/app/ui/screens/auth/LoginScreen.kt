@@ -22,6 +22,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.rememberAsyncImagePainter
+import com.fams.app.R
 import com.fams.app.domain.model.UserRole
 import com.fams.app.ui.i18n.LocalAppStrings
 
@@ -82,14 +84,24 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Spacer(modifier = Modifier.height(60.dp))
+            Spacer(modifier = Modifier.height(36.dp))
 
-            // App title
-            Text(
-                text = "FAMS",
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onPrimary
-            )
+            // FAMS Logo
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = androidx.compose.ui.graphics.Color.White,
+                shadowElevation = 6.dp
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.fams_logo),
+                    contentDescription = "FAMS Logo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(112.dp)
+                        .padding(8.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = strings.appFullName,
                 style = MaterialTheme.typography.bodyLarge,
