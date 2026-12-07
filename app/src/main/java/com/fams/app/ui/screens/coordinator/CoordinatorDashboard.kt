@@ -1,18 +1,22 @@
 package com.fams.app.ui.screens.coordinator
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fams.app.ui.components.AccessibilitySettingsCard
 import com.fams.app.ui.i18n.LocalAppStrings
+import com.fams.app.ui.theme.DbuGold
 
 enum class CoordinatorTab(
     val label: String,
@@ -98,12 +102,6 @@ fun CoordinatorDashboard(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showAccessibilitySheet = true }) {
-                        Icon(
-                            imageVector = Icons.Default.AccessibilityNew,
-                            contentDescription = "Accessibility & Language"
-                        )
-                    }
                     IconButton(onClick = onThemeToggle) {
                         Icon(
                             imageVector = if (isDarkTheme) Icons.Default.LightMode
@@ -152,7 +150,7 @@ fun CoordinatorDashboard(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        Box(modifier = Modifier.padding(padding)) {
+        Box(modifier = Modifier.padding(padding).fillMaxSize()) {
             saveableStateHolder.SaveableStateProvider(selectedTab) {
                 when (selectedTab) {
                     CoordinatorTab.Home -> CoordinatorHomeTab(
@@ -163,6 +161,26 @@ fun CoordinatorDashboard(
                     CoordinatorTab.Sections -> SectionsTab(uiState, viewModel)
                     CoordinatorTab.Attendance -> CoordinatorAttendanceTab(uiState, viewModel)
                     CoordinatorTab.Schedule -> ScheduleScreen()
+                }
+            }
+            Surface(
+                onClick = { showAccessibilitySheet = true },
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 6.dp)
+                    .size(44.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                border = BorderStroke(2.dp, DbuGold),
+                shadowElevation = 6.dp
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.AccessibilityNew,
+                        contentDescription = "Accessibility & Language",
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
             }
         }
