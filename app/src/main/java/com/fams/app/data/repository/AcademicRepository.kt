@@ -501,6 +501,7 @@ class AcademicRepository(
                     uploaderName = doc.getString("uploaderName") ?: "",
                     fileUrl = doc.getString("fileUrl") ?: "",
                     fileName = doc.getString("fileName") ?: "",
+                    attachmentType = doc.getString("attachmentType") ?: "url",
                     uploadedAt = doc.getLong("uploadedAt") ?: 0L)
             }.sortedByDescending { it.uploadedAt })
         } catch (e: Exception) { Result.failure(e) }
@@ -513,6 +514,7 @@ class AcademicRepository(
                 "subjectName" to material.subjectName, "sectionId" to material.sectionId,
                 "uploadedBy" to material.uploadedBy, "uploaderName" to material.uploaderName,
                 "fileUrl" to material.fileUrl, "fileName" to material.fileName,
+                "attachmentType" to material.attachmentType,
                 "uploadedAt" to System.currentTimeMillis()
             )).await()
             Result.success(ref.id)
@@ -577,6 +579,7 @@ class AcademicRepository(
                     textResponse = doc.getString("textResponse") ?: "",
                     fileUrl = doc.getString("fileUrl") ?: "",
                     fileName = doc.getString("fileName") ?: "",
+                    attachmentType = doc.getString("attachmentType") ?: "url",
                     submittedAt = doc.getLong("submittedAt") ?: 0L,
                     grade = doc.getDouble("grade"),
                     feedback = doc.getString("feedback") ?: "")
@@ -593,6 +596,7 @@ class AcademicRepository(
                 "textResponse" to submission.textResponse,
                 "fileUrl" to submission.fileUrl,
                 "fileName" to submission.fileName,
+                "attachmentType" to submission.attachmentType,
                 "submittedAt" to System.currentTimeMillis()
             )).await()
             Result.success(ref.id)

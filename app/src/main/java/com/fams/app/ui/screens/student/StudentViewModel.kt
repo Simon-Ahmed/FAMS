@@ -252,15 +252,28 @@ class StudentViewModel(
         }
     }
 
-    fun submitAssignment(assignmentId: String, textResponse: String) {
+    fun submitAssignment(
+        assignmentId: String,
+        textResponse: String,
+        fileUrl: String = "",
+        fileName: String = "",
+        attachmentType: String = "url"
+    ) {
         viewModelScope.launch {
             val user = _state.value.currentUser ?: return@launch
-            val sub = Submission(assignmentId = assignmentId, studentId = user.uid,
-                studentName = user.fullName, textResponse = textResponse)
+            val sub = Submission(
+                assignmentId = assignmentId,
+                studentId = user.uid,
+                studentName = user.fullName,
+                textResponse = textResponse,
+                fileUrl = fileUrl,
+                fileName = fileName,
+                attachmentType = attachmentType
+            )
             repo.submitAssignment(sub).fold(
                 onSuccess = {
                     loadAll(user)
-                    _state.value = _state.value.copy(successMessage = "Assignment submitted")
+                    _state.value = _state.value.copy(successMessage = "Assignment submitted successfully")
                 },
                 onFailure = { _state.value = _state.value.copy(errorMessage = it.message) }
             )
