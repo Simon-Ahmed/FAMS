@@ -31,6 +31,7 @@ data class TeacherUiState(
     val messages: List<ChatMessage> = emptyList(),
     val sectionStudents: List<User> = emptyList(),
     val availableUsers: List<User> = emptyList(),  // users this teacher can chat with
+    val activeQrSession: AttendanceSession? = null,
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val successMessage: String? = null,
@@ -113,6 +114,37 @@ class TeacherViewModel(
                 onSuccess = { _state.value = _state.value.copy(successMessage = "Attendance saved") },
                 onFailure = { _state.value = _state.value.copy(errorMessage = it.message) }
             )
+        }
+    }
+
+    fun startQrSession(entry: ScheduleEntry) {
+        val user = _state.value.currentUser ?: return
+        viewModelScope.launch {
+            repo.createAttendanceSession(
+                teacherId = user.uid,
+                teacherName = user.fullName,
+                sectionId = entry.sectionId,
+                subjectId = entry.subjectId,
+                subjectName = entry.subjectName
+            ).fold(
+                onSuccess = { session ->
+                    _state.value = _state.value.copy(
+                        activeQrSession = session,
+                        successMessage = "QR session ${session.code} started"
+                    )
+                },
+                onFailure = { e ->
+                    _state.value = _state.value.copy(errorMessage = e.message ?: "Failed to start QR session")
+                }
+            )
+        }
+    }
+
+    fun closeQrSession() {
+        val session = _state.value.activeQrSession ?: return
+        viewModelScope.launch {
+            repo.closeAttendanceSession(session.id)
+            _state.value = _state.value.copy(activeQrSession = null)
         }
     }
 
@@ -222,8 +254,16 @@ class TeacherViewModel(
             val threadId = repo.chatThreadId(user.uid, receiverId)
             val msg = ChatMessage(senderId = user.uid, senderName = user.fullName,
                 receiverId = receiverId, message = message)
-            repo.sendMessage(threadId, msg, receiverName)
-            loadMessages(receiverId)
+            repo.sendMessage(threadId, msg, receiverName).fold(
+                onSuccess = {
+                    val msgs = repo.getMessages(threadId).getOrElse { emptyList() }
+                    val threads = repo.getChatThreads(user.uid).getOrElse { _state.value.chatThreads }
+                    _state.value = _state.value.copy(messages = msgs, chatThreads = threads)
+                },
+                onFailure = { e ->
+                    _state.value = _state.value.copy(errorMessage = e.message ?: "Failed to send message")
+                }
+            )
         }
     }
 

@@ -16,11 +16,25 @@
 
 ## 🛠️ Tech Stack
 *   **Language:** Kotlin
-*   **UI Framework:** Jetpack Compose (Modern Declarative UI)
-*   **Backend:** Firebase (Auth, Firestore, Storage, Messaging)
-*   **Architecture:** MVVM + Clean Architecture Principles
+*   **UI Framework:** Jetpack Compose (Material 3)
+*   **Backend:** Firebase (Auth, Firestore, Cloud Functions v2, Storage)
+*   **Security:** Role-based Firestore Security Rules (`firestore.rules`), server-side account provisioning (`createUserAccount`), and first-login forced password change
+*   **Architecture:** MVVM + Activity-scoped `SessionViewModel`
+
+## 🧪 Local Development (Firebase Emulators)
+1. Start emulators from the project root: `firebase emulators:start`
+2. By default, debug builds connect to `10.0.2.2` (Android Emulator). To test on a physical device over Wi-Fi, add `FAMS_EMULATOR_HOST=<your-pc-lan-ip>` to `local.properties`.
 
 ## 👥 Contributors
+
+### Enhancement Team — Group 12 (Debre Berhan University, Dept. of Software Engineering)
+| No | Student Name | Student ID |
+| :--- | :--- | :--- |
+| 1 | Shambel Kibre | 1601605 |
+| 2 | Abenezer Andualem | 1700018 |
+| 3 | Naomi Dereje | 1601547 |
+
+### Original Authors (Previous Year)
 1. Simon Ahmed
 2. Sosina Amare
 3. Robel Bahiru

@@ -1,5 +1,8 @@
 package com.fams.app.ui.screens.student
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,8 +15,18 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.fams.app.data.export.ReportExporter
+import com.fams.app.domain.analytics.AcademicAnalytics
+import com.fams.app.domain.analytics.AcademicStanding
 import com.fams.app.domain.model.*
+import com.fams.app.ui.components.AccessibilitySettingsCard
+import com.fams.app.ui.components.FamsStatCard
+import com.fams.app.ui.i18n.LocalAppStrings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -21,13 +34,49 @@ import java.util.*
 
 @Composable
 fun StudentHomeScreen(state: StudentUiState, viewModel: StudentViewModel) {
-    val gpa = if (state.grades.isEmpty()) 0.0
-              else state.grades.map { it.value }.average()
-    val attendanceRate = if (state.attendanceRecords.isEmpty()) 0f
-        else state.attendanceRecords.count { it.status == AttendanceStatus.PRESENT }.toFloat() /
-             state.attendanceRecords.size * 100f
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val riskAlert = AcademicAnalytics.evaluateStudentRisk(
+        grades = state.grades,
+        attendance = state.attendanceRecords,
+        assignments = state.assignments,
+        submissions = state.mySubmissions,
+        quizzes = state.quizzes,
+        quizSessions = state.quizSessions
+    )
+    val assessment = AcademicAnalytics.evaluateAssessmentProgress(
+        assignments = state.assignments,
+        submissions = state.mySubmissions,
+        quizzes = state.quizzes,
+        quizSessions = state.quizSessions
+    )
+    val subjectSummaries = AcademicAnalytics.summarizeBySubject(state.grades, state.attendanceRecords)
+    val attendanceRate = riskAlert.overallAttendanceRate ?: 0f
     val upcoming = state.assignments.filter { it.deadline > System.currentTimeMillis() }
         .sortedBy { it.deadline }
+
+    val pdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { stream ->
+                        ReportExporter.exportStudentTranscriptPdf(
+                            outputStream = stream,
+                            student = state.currentUser,
+                            grades = state.grades,
+                            attendance = state.attendanceRecords
+                        )
+                    } ?: error("Unable to open destination file.")
+                }
+            }
+            val msg = if (result.isSuccess) "Transcript PDF saved"
+            else "Export failed: ${result.exceptionOrNull()?.message}"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
@@ -40,17 +89,183 @@ fun StudentHomeScreen(state: StudentUiState, viewModel: StudentViewModel) {
 
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard(Modifier.weight(1f), Icons.Default.Today, "Today's Classes",
+                FamsStatCard(Modifier.weight(1f), Icons.Default.Today, "Today's Classes",
                     state.todayClasses.size.toString(), MaterialTheme.colorScheme.primaryContainer)
-                StatCard(Modifier.weight(1f), Icons.Default.BarChart, "Attendance",
+                FamsStatCard(Modifier.weight(1f), Icons.Default.BarChart, "Attendance",
                     "${attendanceRate.toInt()}%", MaterialTheme.colorScheme.secondaryContainer)
             }
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard(Modifier.weight(1f), Icons.Default.Assignment, "Pending",
+                FamsStatCard(Modifier.weight(1f), Icons.Default.Assignment, "Pending",
                     upcoming.size.toString(), MaterialTheme.colorScheme.tertiaryContainer)
-                StatCard(Modifier.weight(1f), Icons.Default.Grade, "GPA",
-                    String.format("%.1f", gpa / 10), MaterialTheme.colorScheme.surfaceVariant)
+                FamsStatCard(Modifier.weight(1f), Icons.Default.Grade, "GPA (4.0)",
+                    riskAlert.gpa?.let { String.format("%.2f", it) } ?: "--",
+                    MaterialTheme.colorScheme.surfaceVariant)
+            }
+        }
+
+        item {
+            val containerColor = when {
+                riskAlert.isAtRisk -> MaterialTheme.colorScheme.errorContainer
+                riskAlert.standing == AcademicStanding.DEANS_LIST -> MaterialTheme.colorScheme.primaryContainer
+                else -> MaterialTheme.colorScheme.surfaceVariant
+            }
+            val contentColor = when {
+                riskAlert.isAtRisk -> MaterialTheme.colorScheme.onErrorContainer
+                riskAlert.standing == AcademicStanding.DEANS_LIST -> MaterialTheme.colorScheme.onPrimaryContainer
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = containerColor)
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (riskAlert.isAtRisk) Icons.Default.Warning else Icons.Default.School,
+                        contentDescription = null,
+                        tint = contentColor
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Academic Standing: ${riskAlert.standing.label}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = contentColor
+                        )
+                        if (riskAlert.isAtRisk) {
+                            val reasons = buildList {
+                                if (riskAlert.overallAttendanceRate != null &&
+                                    riskAlert.overallAttendanceRate < AcademicAnalytics.ATTENDANCE_RISK_THRESHOLD) {
+                                    add("Overall attendance is ${riskAlert.overallAttendanceRate.toInt()}% (below 75%)")
+                                }
+                                if (riskAlert.standing == AcademicStanding.ACADEMIC_WARNING) {
+                                    add("GPA is below 2.00")
+                                }
+                                if (riskAlert.lowAttendanceSubjects.isNotEmpty()) {
+                                    add("Low attendance in ${riskAlert.lowAttendanceSubjects.joinToString { it.subjectName }}")
+                                }
+                                if (riskAlert.missedAssignmentsCount > 0) {
+                                    add("${riskAlert.missedAssignmentsCount} missed assignment(s)")
+                                }
+                                if (riskAlert.averageQuizPercent != null &&
+                                    riskAlert.averageQuizPercent < AcademicAnalytics.ASSESSMENT_RISK_THRESHOLD) {
+                                    add("Quiz avg ${riskAlert.averageQuizPercent.toInt()}% (below 50%)")
+                                }
+                                if (riskAlert.averageAssignmentPercent != null &&
+                                    riskAlert.averageAssignmentPercent < AcademicAnalytics.ASSESSMENT_RISK_THRESHOLD) {
+                                    add("Assignment avg ${riskAlert.averageAssignmentPercent.toInt()}% (below 50%)")
+                                }
+                            }
+                            Text(
+                                text = reasons.joinToString(" • "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = contentColor
+                            )
+                        } else {
+                            Text(
+                                text = "Attendance, assessments, and academic standing are on track.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = contentColor
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (assessment.totalAvailableQuizzes > 0 || assessment.dueSoonAssignments.isNotEmpty() ||
+            assessment.averageQuizPercent != null || assessment.averageAssignmentPercent != null) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Assessment & Deadline Status", style = MaterialTheme.typography.titleSmall)
+                        val quizAvgText = assessment.averageQuizPercent?.let { "${it.toInt()}%" } ?: "--"
+                        val assignAvgText = assessment.averageAssignmentPercent?.let { "${it.toInt()}%" } ?: "--"
+                        Text(
+                            text = "Quizzes: ${assessment.completedQuizzesCount}/${assessment.totalAvailableQuizzes} (Avg $quizAvgText)  •  Assignment Avg: $assignAvgText",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (assessment.dueSoonAssignments.isNotEmpty()) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            Text(
+                                text = "Due within 72 hours (${assessment.dueSoonAssignments.size}):",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            assessment.dueSoonAssignments.take(3).forEach { a ->
+                                val dueStr = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(a.deadline))
+                                Text(
+                                    text = "• ${a.title} (${a.subjectName}) — $dueStr",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (subjectSummaries.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Subject Performance", style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = {
+                        val date = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+                        pdfLauncher.launch("FAMS_Transcript_$date.pdf")
+                    }) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Export PDF")
+                    }
+                }
+            }
+            items(subjectSummaries) { subj ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.padding(12.dp).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(subj.subjectName, style = MaterialTheme.typography.titleSmall)
+                            val attText = subj.attendanceRate?.let {
+                                "Attendance: ${it.toInt()}% (${subj.attendedCount}/${subj.totalSessions})"
+                            } ?: "No attendance yet"
+                            Text(
+                                text = attText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (subj.attendanceRate != null &&
+                                    subj.attendanceRate < AcademicAnalytics.ATTENDANCE_RISK_THRESHOLD)
+                                    MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (subj.latestGrade != null) {
+                            val letter = subj.latestGrade.letterGrade.ifBlank {
+                                AcademicAnalytics.scoreToLetter(subj.latestGrade.value)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(letter, style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.primary)
+                                Text("${subj.latestGrade.value.toInt()}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } else {
+                            Text("--", style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
         }
 
@@ -110,20 +325,6 @@ fun StudentHomeScreen(state: StudentUiState, viewModel: StudentViewModel) {
                         color = MaterialTheme.colorScheme.primary)
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun StatCard(modifier: Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String, value: String, color: androidx.compose.ui.graphics.Color) {
-    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = color)) {
-        Column(modifier = Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(icon, null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(value, style = MaterialTheme.typography.titleLarge)
-            Text(label, style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -224,7 +425,7 @@ fun StudentCoursesScreen(state: StudentUiState, viewModel: StudentViewModel) {
                 1 -> StudentAssignmentsTab(state, viewModel, subId)
                 2 -> StudentQuizzesTab(state, viewModel, subId)
                 3 -> StudentGradesTab(state, subId)
-                4 -> StudentAttendanceTab(state, subId)
+                4 -> StudentAttendanceTab(state, viewModel, subId)
             }
         }
     }
@@ -368,16 +569,28 @@ fun StudentGradesTab(state: StudentUiState, subjectId: String) {
 }
 
 @Composable
-fun StudentAttendanceTab(state: StudentUiState, subjectId: String) {
+fun StudentAttendanceTab(state: StudentUiState, viewModel: StudentViewModel, subjectId: String) {
     val records = state.attendanceRecords.filter { it.subjectId == subjectId }
     val present = records.count { it.status == AttendanceStatus.PRESENT }
     val rate = if (records.isEmpty()) 0f else present.toFloat() / records.size * 100f
+    var showQrDialog by remember { mutableStateOf(false) }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Attendance Rate", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Attendance Rate", style = MaterialTheme.typography.titleMedium)
+                        OutlinedButton(onClick = { showQrDialog = true }) {
+                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("QR Check-In")
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("${rate.toInt()}%", style = MaterialTheme.typography.headlineMedium,
@@ -408,6 +621,40 @@ fun StudentAttendanceTab(state: StudentUiState, subjectId: String) {
                 }
             }
         }
+    }
+
+    if (showQrDialog) {
+        var sessionCode by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showQrDialog = false },
+            title = { Text("QR Attendance Check-In") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter the 6-character session code shown on your teacher's QR screen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = sessionCode,
+                        onValueChange = { sessionCode = it.uppercase() },
+                        label = { Text("Session Code") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.checkInWithQrCode(sessionCode)
+                        showQrDialog = false
+                    },
+                    enabled = sessionCode.isNotBlank()
+                ) { Text("Check In") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showQrDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 
@@ -494,9 +741,11 @@ fun StudentProfileScreen(state: StudentUiState, onSignOut: () -> Unit,
                     HorizontalDivider()
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(String.format("%.1f", gpa / 10), style = MaterialTheme.typography.headlineMedium,
+                            val profileGpa = if (state.grades.isEmpty()) null else AcademicAnalytics.calculateGpa(state.grades)
+                            Text(profileGpa?.let { String.format("%.2f", it) } ?: "--",
+                                style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.primary)
-                            Text("GPA", style = MaterialTheme.typography.labelSmall)
+                            Text("GPA (4.0)", style = MaterialTheme.typography.labelSmall)
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("${attendanceRate.toInt()}%", style = MaterialTheme.typography.headlineMedium,
@@ -513,18 +762,21 @@ fun StudentProfileScreen(state: StudentUiState, onSignOut: () -> Unit,
             }
         }
         item {
+            val strings = LocalAppStrings.current
             Card(modifier = Modifier.fillMaxWidth()) {
-                ListItem(headlineContent = { Text("Dark Mode") },
+                ListItem(headlineContent = { Text(strings.darkMode) },
                     leadingContent = { Icon(if (isDarkTheme) Icons.Default.DarkMode else Icons.Default.LightMode, null) },
                     trailingContent = { Switch(checked = isDarkTheme, onCheckedChange = { onThemeToggle() }) })
             }
         }
+        item { AccessibilitySettingsCard() }
         item {
+            val strings = LocalAppStrings.current
             Button(onClick = onSignOut, modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
                 Icon(Icons.Default.Logout, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Sign Out")
+                Text(strings.signOut)
             }
         }
     }

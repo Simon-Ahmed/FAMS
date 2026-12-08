@@ -1,29 +1,95 @@
 package com.fams.app.data.repository
 
+import com.fams.app.data.offline.NetworkMonitor
+import com.fams.app.data.offline.OfflineSessionStore
 import com.fams.app.di.FirebaseModule
 import com.fams.app.domain.model.User
 import com.fams.app.domain.model.UserRole
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.tasks.await
+
+sealed interface ProfileLookupResult {
+    data class Success(val user: User) : ProfileLookupResult
+    data object MissingProfile : ProfileLookupResult
+    data class InvalidRole(val roleValue: String?) : ProfileLookupResult
+    data class Error(val message: String) : ProfileLookupResult
+}
 
 class AuthRepository(
     private val auth: FirebaseAuth = FirebaseModule.auth,
     private val firestore: FirebaseFirestore = FirebaseModule.firestore
 ) {
 
+    private fun observeFirebaseUid(): Flow<String?> = callbackFlow {
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            trySend(firebaseAuth.currentUser?.uid)
+        }
+        auth.addAuthStateListener(listener)
+        awaitClose { auth.removeAuthStateListener(listener) }
+    }
+
+    fun observeAuthUid(): Flow<String?> = combine(
+        observeFirebaseUid(),
+        OfflineSessionStore.activeOfflineUserFlow
+    ) { firebaseUid, offlineUser ->
+        firebaseUid ?: offlineUser?.uid
+    }
+
+    fun getCurrentUid(): String? =
+        auth.currentUser?.uid ?: OfflineSessionStore.activeOfflineUser?.uid
+
     suspend fun getCurrentUser(): User? {
-        val firebaseUser = auth.currentUser ?: return null
-        return fetchUserProfile(firebaseUser.uid)
+        OfflineSessionStore.activeOfflineUser?.let { offlineUser ->
+            if (auth.currentUser == null) return offlineUser
+        }
+        val uid = auth.currentUser?.uid ?: return null
+        return when (val result = loadUserProfile(uid)) {
+            is ProfileLookupResult.Success -> {
+                OfflineSessionStore.saveProfileOnly(result.user)
+                result.user
+            }
+            else -> OfflineSessionStore.getCachedUser(uid)
+        }
     }
 
     suspend fun signIn(email: String, password: String): Result<User> {
+        if (!NetworkMonitor.isOnline.value) {
+            val offlineUser = OfflineSessionStore.verifyOfflineLogin(email, password)
+            return if (offlineUser != null) {
+                Result.success(offlineUser)
+            } else {
+                Result.failure(
+                    Exception("You are offline. Sign in online once on this device to enable offline login.")
+                )
+            }
+        }
+
         return try {
             val result = auth.signInWithEmailAndPassword(email, password).await()
             val uid = result.user?.uid ?: return Result.failure(Exception("Authentication failed"))
-            val user = fetchUserProfile(uid)
-                ?: return Result.failure(Exception("User profile not found. Contact your coordinator."))
-            Result.success(user)
+            when (val profile = loadUserProfile(uid)) {
+                is ProfileLookupResult.Success -> {
+                    OfflineSessionStore.saveUserAndCredential(profile.user, password)
+                    Result.success(profile.user)
+                }
+                is ProfileLookupResult.MissingProfile ->
+                    Result.failure(Exception("User profile not found. Contact your coordinator."))
+                is ProfileLookupResult.InvalidRole ->
+                    Result.failure(Exception("Invalid user role configured. Contact your coordinator."))
+                is ProfileLookupResult.Error ->
+                    Result.failure(Exception(profile.message))
+            }
+        } catch (e: FirebaseNetworkException) {
+            val offlineUser = OfflineSessionStore.verifyOfflineLogin(email, password)
+            if (offlineUser != null) Result.success(offlineUser)
+            else Result.failure(mapAuthException(e))
         } catch (e: Exception) {
             Result.failure(mapAuthException(e))
         }
@@ -38,27 +104,71 @@ class AuthRepository(
         }
     }
 
-    fun signOut() = auth.signOut()
+    fun signOut() {
+        OfflineSessionStore.clearActiveOfflineUser()
+        auth.signOut()
+    }
 
-    private suspend fun fetchUserProfile(uid: String): User? {
-        val doc = firestore.collection("users").document(uid).get().await()
-        if (!doc.exists()) return null
-        return User(
-            uid = uid,
-            fullName = doc.getString("fullName") ?: "",
-            email = doc.getString("email") ?: "",
-            phone = doc.getString("phone") ?: "",
-            role = when (doc.getString("role")) {
+    suspend fun loadUserProfile(uid: String): ProfileLookupResult {
+        return try {
+            val source = if (NetworkMonitor.isOnline.value) Source.DEFAULT else Source.CACHE
+            val doc = try {
+                firestore.collection("users").document(uid).get(source).await()
+            } catch (_: Exception) {
+                try {
+                    firestore.collection("users").document(uid).get(Source.CACHE).await()
+                } catch (_: Exception) {
+                    OfflineSessionStore.getCachedUser(uid)?.let {
+                        return ProfileLookupResult.Success(it)
+                    }
+                    throw Exception("Unable to load user profile offline.")
+                }
+            }
+            if (!doc.exists()) {
+                OfflineSessionStore.getCachedUser(uid)?.let {
+                    return ProfileLookupResult.Success(it)
+                }
+                return ProfileLookupResult.MissingProfile
+            }
+            val roleString = doc.getString("role")
+            val role = when (roleString) {
                 "coordinator" -> UserRole.COORDINATOR
                 "teacher" -> UserRole.TEACHER
                 "class_rep" -> UserRole.CLASS_REP
-                else -> UserRole.STUDENT
-            },
-            sectionId = doc.getString("sectionId") ?: "",
-            specialization = doc.getString("specialization") ?: "",
-            studentId = doc.getString("studentId") ?: "",
-            teacherId = doc.getString("teacherId") ?: ""
-        )
+                "student" -> UserRole.STUDENT
+                else -> return ProfileLookupResult.InvalidRole(roleString)
+            }
+            ProfileLookupResult.Success(
+                User(
+                    uid = uid,
+                    fullName = doc.getString("fullName") ?: "",
+                    email = doc.getString("email") ?: "",
+                    phone = doc.getString("phone") ?: "",
+                    role = role,
+                    sectionId = doc.getString("sectionId") ?: "",
+                    specialization = doc.getString("specialization") ?: "",
+                    studentId = doc.getString("studentId") ?: "",
+                    teacherId = doc.getString("teacherId") ?: "",
+                    mustChangePassword = doc.getBoolean("mustChangePassword") ?: false
+                )
+            )
+        } catch (e: Exception) {
+            ProfileLookupResult.Error(e.message ?: "Failed to load user profile.")
+        }
+    }
+
+    suspend fun changePassword(newPassword: String): Result<Unit> {
+        val firebaseUser = auth.currentUser
+            ?: return Result.failure(Exception("You must be signed in to change your password."))
+        return try {
+            firebaseUser.updatePassword(newPassword).await()
+            firestore.collection("users").document(firebaseUser.uid)
+                .update("mustChangePassword", false)
+                .await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(Exception(e.message ?: "Failed to update password."))
+        }
     }
 
     private fun mapAuthException(e: Exception): Exception {

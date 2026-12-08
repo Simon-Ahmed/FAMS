@@ -1,5 +1,6 @@
 package com.fams.app.ui.screens.teacher
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,8 +13,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import com.fams.app.domain.model.*
+import com.fams.app.ui.components.QrCodeGenerator
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -35,14 +38,22 @@ fun AttendanceTab(state: TeacherUiState, viewModel: TeacherViewModel, sectionId:
                     state.sectionStudents.forEach { s -> attendanceMap[s.uid] = AttendanceStatus.PRESENT }
                 }) {
                     Row(modifier = Modifier.padding(16.dp).fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column {
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(entry.subjectName, style = MaterialTheme.typography.titleMedium)
                             Text("${entry.day} ${entry.startTime}–${entry.endTime}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Icon(Icons.Default.HowToReg, null, tint = MaterialTheme.colorScheme.primary)
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            IconButton(onClick = { viewModel.startQrSession(entry) }) {
+                                Icon(Icons.Default.QrCode2, contentDescription = "Start QR Session",
+                                    tint = MaterialTheme.colorScheme.secondary)
+                            }
+                            Icon(Icons.Default.HowToReg, null, tint = MaterialTheme.colorScheme.primary)
+                        }
                     }
                 }
             }
@@ -90,6 +101,47 @@ fun AttendanceTab(state: TeacherUiState, viewModel: TeacherViewModel, sectionId:
                 selectedEntry = null
             }, modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text("Submit Attendance") }
         }
+    }
+
+    state.activeQrSession?.let { session ->
+        val qrBitmap = remember(session.code) {
+            QrCodeGenerator.generateBitmap("FAMS_ATT:${session.code}", 512)
+        }
+        val expiresText = remember(session.expiresAt) {
+            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(session.expiresAt))
+        }
+        AlertDialog(
+            onDismissRequest = { viewModel.closeQrSession() },
+            title = { Text("QR Attendance — ${session.subjectName}") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (qrBitmap != null) {
+                        Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = "Attendance QR Code",
+                            modifier = Modifier.size(200.dp)
+                        )
+                    }
+                    Text(
+                        text = "Session Code: ${session.code}",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Students can scan or enter this code before $expiresText.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.closeQrSession() }) { Text("Close Session") }
+            }
+        )
     }
 }
 

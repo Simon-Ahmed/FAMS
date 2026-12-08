@@ -5,21 +5,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.fams.app.di.FirebaseModule
+import com.fams.app.ui.i18n.LocalAppStrings
 
-sealed class CoordinatorTab(
+enum class CoordinatorTab(
     val label: String,
     val icon: androidx.compose.ui.graphics.vector.ImageVector
 ) {
-    object Home       : CoordinatorTab("Home",       Icons.Default.Dashboard)
-    object Students   : CoordinatorTab("Students",   Icons.Default.People)
-    object Teachers   : CoordinatorTab("Teachers",   Icons.Default.School)
-    object Sections   : CoordinatorTab("Sections",   Icons.Default.GridView)
-    object Attendance : CoordinatorTab("Attendance", Icons.Default.HowToReg)
-    object Schedule   : CoordinatorTab("Schedule",   Icons.Default.CalendarMonth)
+    Home("Home", Icons.Default.Dashboard),
+    Users("Users", Icons.Default.People),
+    Sections("Sections", Icons.Default.GridView),
+    Attendance("Attendance", Icons.Default.HowToReg),
+    Schedule("Schedule", Icons.Default.CalendarMonth)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -31,13 +32,14 @@ fun CoordinatorDashboard(
     viewModel: CoordinatorViewModel = viewModel(factory = CoordinatorViewModel.Factory)
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    var selectedTab by remember { mutableStateOf<CoordinatorTab>(CoordinatorTab.Home) }
+    var selectedTab by rememberSaveable { mutableStateOf(CoordinatorTab.Home) }
+    val saveableStateHolder = rememberSaveableStateHolder()
     val snackbarHostState = remember { SnackbarHostState() }
-    val coordinatorEmail = remember { FirebaseModule.auth.currentUser?.email ?: "" }
 
-    LaunchedEffect(uiState.errorMessage) {
-        uiState.errorMessage?.let {
-            snackbarHostState.showSnackbar(it)
+    LaunchedEffect(uiState.errorMessage, uiState.successMessage) {
+        val msg = uiState.errorMessage ?: uiState.successMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
             viewModel.clearMessages()
         }
     }
@@ -62,29 +64,19 @@ fun CoordinatorDashboard(
                         }
                     }
                     Text(
-                        "You will be signed out after dismissing. Sign back in as coordinator.",
+                        "Share this temporary password securely. The user will be required to change it on first sign-in.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    viewModel.clearMessages()
-                    onSignOut()
-                }) { Text("Done — Sign me back in") }
+                Button(onClick = { viewModel.clearMessages() }) { Text("Done") }
             }
         )
     }
 
-    val tabs = listOf(
-        CoordinatorTab.Home,
-        CoordinatorTab.Students,
-        CoordinatorTab.Teachers,
-        CoordinatorTab.Sections,
-        CoordinatorTab.Attendance,
-        CoordinatorTab.Schedule
-    )
+    val tabs = CoordinatorTab.entries
 
     Scaffold(
         topBar = {
@@ -110,13 +102,21 @@ fun CoordinatorDashboard(
             )
         },
         bottomBar = {
+            val strings = LocalAppStrings.current
             NavigationBar {
                 tabs.forEach { tab ->
+                    val labelText = when (tab) {
+                        CoordinatorTab.Home -> strings.home
+                        CoordinatorTab.Users -> strings.users
+                        CoordinatorTab.Sections -> strings.sections
+                        CoordinatorTab.Attendance -> strings.attendance
+                        CoordinatorTab.Schedule -> strings.schedule
+                    }
                     NavigationBarItem(
                         selected = selectedTab == tab,
                         onClick = { selectedTab = tab },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) }
+                        icon = { Icon(tab.icon, contentDescription = labelText) },
+                        label = { Text(labelText) }
                     )
                 }
             }
@@ -124,14 +124,33 @@ fun CoordinatorDashboard(
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
         Box(modifier = Modifier.padding(padding)) {
-            when (selectedTab) {
-                CoordinatorTab.Home       -> CoordinatorHomeTab(uiState)
-                CoordinatorTab.Students   -> StudentsTab(uiState, viewModel, coordinatorEmail)
-                CoordinatorTab.Teachers   -> TeachersTab(uiState, viewModel, coordinatorEmail)
-                CoordinatorTab.Sections   -> SectionsTab(uiState, viewModel)
-                CoordinatorTab.Attendance -> CoordinatorAttendanceTab(uiState, viewModel)
-                CoordinatorTab.Schedule   -> ScheduleScreen()
+            saveableStateHolder.SaveableStateProvider(selectedTab) {
+                when (selectedTab) {
+                    CoordinatorTab.Home -> CoordinatorHomeTab(uiState)
+                    CoordinatorTab.Users -> CoordinatorUsersTab(uiState, viewModel)
+                    CoordinatorTab.Sections -> SectionsTab(uiState, viewModel)
+                    CoordinatorTab.Attendance -> CoordinatorAttendanceTab(uiState, viewModel)
+                    CoordinatorTab.Schedule -> ScheduleScreen()
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun CoordinatorUsersTab(
+    uiState: CoordinatorUiState,
+    viewModel: CoordinatorViewModel
+) {
+    var subTab by rememberSaveable { mutableIntStateOf(0) }
+    Column(modifier = Modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex = subTab) {
+            Tab(selected = subTab == 0, onClick = { subTab = 0 }, text = { Text("Students") })
+            Tab(selected = subTab == 1, onClick = { subTab = 1 }, text = { Text("Teachers") })
+        }
+        when (subTab) {
+            0 -> StudentsTab(uiState, viewModel)
+            1 -> TeachersTab(uiState, viewModel)
         }
     }
 }

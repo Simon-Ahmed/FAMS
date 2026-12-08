@@ -8,10 +8,15 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.fams.app.data.repository.AcademicRepository
 import com.fams.app.data.repository.BulkImportRepository
+import com.fams.app.data.repository.CreatedCredential
 import com.fams.app.data.repository.ScheduleDataRepository
 import com.fams.app.data.repository.SectionRepository
 import com.fams.app.data.repository.UserRepository
+import com.fams.app.domain.analytics.AcademicAnalytics
+import com.fams.app.domain.analytics.StudentRiskSummary
+import com.fams.app.domain.model.AppNotification
 import com.fams.app.domain.model.AttendanceRecord
+import com.fams.app.domain.model.AttendanceStatus
 import com.fams.app.domain.model.Section
 import com.fams.app.domain.model.Subject
 import com.fams.app.domain.model.TeacherAttendanceRecord
@@ -41,10 +46,12 @@ data class CoordinatorUiState(
     val attendanceError: String? = null,
     val successMessage: String? = null,
     val generatedCredential: Pair<String, String>? = null,
+    val bulkCreatedCredentials: List<CreatedCredential> = emptyList(),
     val importFailedRows: List<String> = emptyList(),
     val scheduleStatus: String = "Not Published",
     val pendingComplaints: Int = 0,
     val attendanceRate: Float = 0f,
+    val atRiskStudents: List<StudentRiskSummary> = emptyList(),
     val maxStudentsPerSection: Int = 30,
     // Filter State
     val searchQuery: String = "",
@@ -73,31 +80,43 @@ class CoordinatorViewModel(
             val subjects = scheduleRepository.getSubjects().getOrElse { emptyList() }
             val teacherSubjects = scheduleRepository.getTeacherSubjects().getOrElse { emptyList() }
 
+            val firestore = com.fams.app.di.FirebaseModule.firestore
+
             val scheduleStatus = try {
-                val snap = com.fams.app.di.FirebaseModule.firestore
-                    .collection("schedules").whereEqualTo("status", "published").get().await()
-                if (snap.isEmpty) "Not Published" else "Published"
+                val snap = firestore?.collection("schedules")?.whereEqualTo("status", "published")?.get()?.await()
+                if (snap == null || snap.isEmpty) "Not Published" else "Published"
             } catch (_: Exception) { "Unknown" }
 
             val pendingComplaints = try {
-                val snap = com.fams.app.di.FirebaseModule.firestore
-                    .collection("complaints").whereEqualTo("status", "open").get().await()
-                snap.size()
+                val snap = firestore?.collection("complaints")?.whereEqualTo("status", "open")?.get()?.await()
+                snap?.size() ?: 0
             } catch (_: Exception) { 0 }
 
-            val attendanceRate = try {
-                val snap = com.fams.app.di.FirebaseModule.firestore
-                    .collection("attendance").get().await()
-                if (snap.isEmpty) 0f else {
-                    val present = snap.documents.count { it.getString("status") == "present" }
-                    (present.toFloat() / snap.size()) * 100f
-                }
-            } catch (_: Exception) { 0f }
+            val allAttendanceRecords = try {
+                val snap = firestore?.collection("attendance")?.get()?.await()
+                snap?.documents?.map { doc ->
+                    AttendanceRecord(
+                        id = doc.id,
+                        studentId = doc.getString("studentId") ?: "",
+                        studentName = doc.getString("studentName") ?: "",
+                        teacherId = doc.getString("teacherId") ?: "",
+                        sectionId = doc.getString("sectionId") ?: "",
+                        subjectId = doc.getString("subjectId") ?: "",
+                        subjectName = doc.getString("subjectName") ?: "",
+                        date = doc.getString("date") ?: "",
+                        status = AttendanceStatus.from(doc.getString("status") ?: ""),
+                        sessionId = doc.getString("sessionId") ?: ""
+                    )
+                } ?: emptyList()
+            } catch (_: Exception) { emptyList() }
+
+            val attendanceRate = AcademicAnalytics.calculateAttendanceRate(allAttendanceRecords)
+            val atRiskStudents = AcademicAnalytics.summarizeStudentAttendanceRisk(allAttendanceRecords)
+                .filter { it.isAtRisk }
 
             val maxStudentsPerSection = try {
-                val doc = com.fams.app.di.FirebaseModule.firestore
-                    .collection("config").document("sections").get().await()
-                (doc.getLong("maxStudentsPerSection") ?: 30L).toInt()
+                val doc = firestore?.collection("config")?.document("sections")?.get()?.await()
+                (doc?.getLong("maxStudentsPerSection") ?: 30L).toInt()
             } catch (_: Exception) { 30 }
 
             _uiState.value = _uiState.value.copy(
@@ -109,6 +128,7 @@ class CoordinatorViewModel(
                 scheduleStatus = scheduleStatus,
                 pendingComplaints = pendingComplaints,
                 attendanceRate = attendanceRate,
+                atRiskStudents = atRiskStudents,
                 maxStudentsPerSection = maxStudentsPerSection,
                 isLoading = false
             )
@@ -126,6 +146,32 @@ class CoordinatorViewModel(
     fun updateAttendanceDate(date: String) {
         _uiState.value = _uiState.value.copy(attendanceDate = date)
         loadAttendanceSummary()
+    }
+
+    fun sendAtRiskWarning(student: StudentRiskSummary) {
+        viewModelScope.launch {
+            val result = academicRepository.createNotification(
+                AppNotification(
+                    userId = student.studentId,
+                    title = "Attendance Warning",
+                    body = "Your attendance is ${student.attendanceRate.toInt()}% (${student.presentCount}/${student.totalSessions}), which is below the 75% requirement.",
+                    type = "attendance_warning",
+                    referenceId = student.sectionId
+                )
+            )
+            result.fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(
+                        successMessage = "Attendance warning sent to ${student.studentName}"
+                    )
+                },
+                onFailure = { e ->
+                    _uiState.value = _uiState.value.copy(
+                        errorMessage = e.message ?: "Failed to send warning"
+                    )
+                }
+            )
+        }
     }
 
     fun loadAttendanceSummary() {
@@ -263,8 +309,8 @@ class CoordinatorViewModel(
             _uiState.value = _uiState.value.copy(maxStudentsPerSection = max)
             try {
                 com.fams.app.di.FirebaseModule.firestore
-                    .collection("config").document("sections")
-                    .set(mapOf("maxStudentsPerSection" to max)).await()
+                    ?.collection("config")?.document("sections")
+                    ?.set(mapOf("maxStudentsPerSection" to max))?.await()
             } catch (_: Exception) {}
         }
     }
@@ -330,10 +376,10 @@ class CoordinatorViewModel(
 
     fun deleteUsers(uids: List<String>) {
         viewModelScope.launch {
+            val firestore = com.fams.app.di.FirebaseModule.firestore
             uids.forEach { uid ->
                 try {
-                    com.fams.app.di.FirebaseModule.firestore
-                        .collection("users").document(uid).delete().await()
+                    firestore?.collection("users")?.document(uid)?.delete()?.await()
                 } catch (_: Exception) {}
             }
             loadAll()
@@ -367,32 +413,42 @@ class CoordinatorViewModel(
 
     // ── Bulk Import ───────────────────────────────────────────────────────────
 
-    fun bulkImportStudents(context: Context, uri: Uri, coordinatorEmail: String, coordinatorPassword: String) {
+    fun bulkImportStudents(context: Context, uri: Uri) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
-            val result = bulkImportRepository.importStudents(context, uri, coordinatorEmail, coordinatorPassword)
-            delay(1500)
+            val result = bulkImportRepository.importStudents(context, uri)
             loadAll()
             val msg = buildString {
                 append("${result.successCount} students imported.")
                 if (result.failedRows.isNotEmpty()) append(" ${result.failedRows.size} failed.")
             }
-            _uiState.value = _uiState.value.copy(successMessage = msg, importFailedRows = result.failedRows)
+            _uiState.value = _uiState.value.copy(
+                successMessage = msg,
+                importFailedRows = result.failedRows,
+                bulkCreatedCredentials = result.createdCredentials
+            )
         }
     }
 
-    fun bulkImportTeachers(context: Context, uri: Uri, coordinatorEmail: String, coordinatorPassword: String) {
+    fun bulkImportTeachers(context: Context, uri: Uri) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
-            val result = bulkImportRepository.importTeachers(context, uri, coordinatorEmail, coordinatorPassword)
-            delay(1500)
+            val result = bulkImportRepository.importTeachers(context, uri)
             loadAll()
             val msg = buildString {
                 append("${result.successCount} teachers imported.")
                 if (result.failedRows.isNotEmpty()) append(" ${result.failedRows.size} failed.")
             }
-            _uiState.value = _uiState.value.copy(successMessage = msg, importFailedRows = result.failedRows)
+            _uiState.value = _uiState.value.copy(
+                successMessage = msg,
+                importFailedRows = result.failedRows,
+                bulkCreatedCredentials = result.createdCredentials
+            )
         }
+    }
+
+    fun clearBulkCredentials() {
+        _uiState.value = _uiState.value.copy(bulkCreatedCredentials = emptyList())
     }
 
     fun clearImportErrors() {

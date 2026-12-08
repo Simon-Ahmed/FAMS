@@ -10,8 +10,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.fams.app.ui.components.AccessibilitySettingsCard
+import com.fams.app.ui.components.FamsStatCard
 
 @Composable
 fun CoordinatorHomeTab(uiState: CoordinatorUiState) {
@@ -34,15 +35,15 @@ fun CoordinatorHomeTab(uiState: CoordinatorUiState) {
 
         // Main stats grid
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard(Modifier.weight(1f), Icons.Default.People, "Students", totalStudents.toString(),
+            FamsStatCard(Modifier.weight(1f), Icons.Default.People, "Students", totalStudents.toString(),
                 MaterialTheme.colorScheme.primaryContainer)
-            StatCard(Modifier.weight(1f), Icons.Default.School, "Teachers", totalTeachers.toString(),
+            FamsStatCard(Modifier.weight(1f), Icons.Default.School, "Teachers", totalTeachers.toString(),
                 MaterialTheme.colorScheme.secondaryContainer)
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard(Modifier.weight(1f), Icons.Default.GridView, "Sections", totalSections.toString(),
+            FamsStatCard(Modifier.weight(1f), Icons.Default.GridView, "Sections", totalSections.toString(),
                 MaterialTheme.colorScheme.tertiaryContainer)
-            StatCard(Modifier.weight(1f), Icons.Default.SupervisorAccount, "Class Reps", classReps.toString(),
+            FamsStatCard(Modifier.weight(1f), Icons.Default.SupervisorAccount, "Class Reps", classReps.toString(),
                 MaterialTheme.colorScheme.surfaceVariant)
         }
 
@@ -172,6 +173,46 @@ fun CoordinatorHomeTab(uiState: CoordinatorUiState) {
             }
         }
 
+        // At-risk students card
+        val atRiskCount = uiState.atRiskStudents.size
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = if (atRiskCount > 0)
+                    MaterialTheme.colorScheme.errorContainer
+                else MaterialTheme.colorScheme.surfaceVariant
+            )
+        ) {
+            Row(
+                modifier = Modifier.padding(16.dp).fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Default.Warning, null,
+                        tint = if (atRiskCount > 0)
+                            MaterialTheme.colorScheme.onErrorContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column {
+                        Text("At-Risk Students (< 75% Attendance)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (atRiskCount > 0)
+                                MaterialTheme.colorScheme.onErrorContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(atRiskCount.toString(),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = if (atRiskCount > 0)
+                                MaterialTheme.colorScheme.onErrorContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (atRiskCount > 0) {
+                    Badge { Text(atRiskCount.toString()) }
+                }
+            }
+        }
+
         // Section fill overview
         if (uiState.sections.isNotEmpty()) {
             HorizontalDivider()
@@ -198,35 +239,12 @@ fun CoordinatorHomeTab(uiState: CoordinatorUiState) {
             }
         }
 
+        AccessibilitySettingsCard()
+
         if (uiState.isLoading) {
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-        }
-    }
-}
-
-@Composable
-fun StatCard(
-    modifier: Modifier = Modifier,
-    icon: ImageVector,
-    label: String,
-    value: String,
-    containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primaryContainer
-) {
-    Card(modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = containerColor)) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(imageVector = icon, contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(28.dp))
-            Text(text = value, style = MaterialTheme.typography.headlineMedium)
-            Text(text = label, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

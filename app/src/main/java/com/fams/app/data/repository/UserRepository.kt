@@ -3,13 +3,18 @@ package com.fams.app.data.repository
 import com.fams.app.di.FirebaseModule
 import com.fams.app.domain.model.User
 import com.fams.app.domain.model.UserRole
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.tasks.await
+import java.security.SecureRandom
 
 class UserRepository(
-    private val auth: FirebaseAuth = FirebaseModule.auth,
-    private val firestore: FirebaseFirestore = FirebaseModule.firestore
+    private val firestore: FirebaseFirestore = FirebaseModule.firestore,
+    private val functions: FirebaseFunctions = FirebaseModule.functions
 ) {
 
     suspend fun getAllStudents(): Result<List<User>> {
@@ -38,18 +43,96 @@ class UserRepository(
         studentId: String = "",
         teacherId: String = "",
         specialization: String = "",
-        sectionId: String = "",
-        coordinatorEmail: String = "",
-        coordinatorPassword: String = ""
+        sectionId: String = ""
     ): Result<String> {
-        val password = generatePassword(fullName)
-        return try {
-            val result = auth.createUserWithEmailAndPassword(email, password).await()
-            val uid = result.user?.uid
-                ?: return Result.failure(Exception("Failed to create account"))
+        val normalizedEmail = email.trim().lowercase()
+        val trimmedName = fullName.trim()
+        val trimmedPhone = phone.trim()
+        val trimmedStudentId = studentId.trim()
+        val trimmedTeacherId = teacherId.trim()
+        val trimmedSpec = specialization.trim()
+        val trimmedSection = sectionId.trim()
 
-            // Save profile including the generated password so coordinator can view it
-            val userMap = mapOf(
+        return try {
+            val payload = hashMapOf(
+                "fullName" to trimmedName,
+                "email" to normalizedEmail,
+                "phone" to trimmedPhone,
+                "role" to role.value,
+                "studentId" to trimmedStudentId,
+                "teacherId" to trimmedTeacherId,
+                "specialization" to trimmedSpec,
+                "sectionId" to trimmedSection
+            )
+            val result = functions
+                .getHttpsCallable("createUserAccount")
+                .call(payload)
+                .await()
+
+            val data = result.getData() as? Map<*, *>
+            val tempPassword = data?.get("temporaryPassword") as? String
+                ?: return Result.failure(Exception("Temporary password was not returned by server."))
+            Result.success(tempPassword)
+        } catch (e: FirebaseFunctionsException) {
+            if (e.code == FirebaseFunctionsException.Code.NOT_FOUND ||
+                e.code == FirebaseFunctionsException.Code.UNIMPLEMENTED
+            ) {
+                createUserViaSecondaryApp(
+                    fullName = trimmedName,
+                    email = normalizedEmail,
+                    phone = trimmedPhone,
+                    role = role,
+                    studentId = trimmedStudentId,
+                    teacherId = trimmedTeacherId,
+                    specialization = trimmedSpec,
+                    sectionId = trimmedSection
+                )
+            } else {
+                Result.failure(e)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Spark-plan fallback when Cloud Functions are not deployed:
+     * creates the Auth user on a secondary FirebaseApp so the coordinator stays signed in,
+     * then writes the Firestore profile document.
+     */
+    private suspend fun createUserViaSecondaryApp(
+        fullName: String,
+        email: String,
+        phone: String,
+        role: UserRole,
+        studentId: String,
+        teacherId: String,
+        specialization: String,
+        sectionId: String
+    ): Result<String> {
+        return try {
+            val tempPassword = generateTemporaryPassword()
+            val primaryApp = FirebaseApp.getInstance()
+            val secondaryApp = try {
+                FirebaseApp.getInstance("ProvisioningApp")
+            } catch (_: IllegalStateException) {
+                FirebaseApp.initializeApp(
+                    primaryApp.applicationContext,
+                    primaryApp.options,
+                    "ProvisioningApp"
+                )
+            }
+            val secondaryAuth = FirebaseAuth.getInstance(secondaryApp)
+            val uid = try {
+                val authResult = secondaryAuth
+                    .createUserWithEmailAndPassword(email, tempPassword)
+                    .await()
+                authResult.user?.uid ?: throw Exception("Failed to create Auth user.")
+            } finally {
+                secondaryAuth.signOut()
+            }
+
+            val userDoc = hashMapOf(
                 "uid" to uid,
                 "fullName" to fullName,
                 "email" to email,
@@ -59,25 +142,32 @@ class UserRepository(
                 "teacherId" to teacherId,
                 "specialization" to specialization,
                 "sectionId" to sectionId,
-                "generatedPassword" to password
+                "mustChangePassword" to true,
+                "createdAt" to FieldValue.serverTimestamp()
             )
-            firestore.collection("users").document(uid).set(userMap).await()
-
-            // Sign out new user, re-sign in as coordinator
-            auth.signOut()
-            if (coordinatorEmail.isNotBlank() && coordinatorPassword.isNotBlank()) {
-                try {
-                    auth.signInWithEmailAndPassword(coordinatorEmail, coordinatorPassword).await()
-                } catch (_: Exception) {}
-            }
-            Result.success(password)
+            firestore.collection("users").document(uid).set(userDoc).await()
+            Result.success(tempPassword)
         } catch (e: Exception) {
-            if (coordinatorEmail.isNotBlank() && coordinatorPassword.isNotBlank()) {
-                try { auth.signInWithEmailAndPassword(coordinatorEmail, coordinatorPassword).await() }
-                catch (_: Exception) {}
-            }
             Result.failure(e)
         }
+    }
+
+    private fun generateTemporaryPassword(): String {
+        val upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+        val lower = "abcdefghijkmnopqrstuvwxyz"
+        val digits = "23456789"
+        val symbols = "!@#$%&*?"
+        val all = upper + lower + digits + symbols
+        val rng = SecureRandom()
+        val chars = mutableListOf(
+            upper[rng.nextInt(upper.length)],
+            lower[rng.nextInt(lower.length)],
+            digits[rng.nextInt(digits.length)],
+            symbols[rng.nextInt(symbols.length)]
+        )
+        repeat(8) { chars.add(all[rng.nextInt(all.length)]) }
+        chars.shuffle(rng)
+        return chars.joinToString("")
     }
 
     suspend fun promoteToClassRep(uid: String): Result<Unit> {
@@ -104,12 +194,6 @@ class UserRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
-    fun generatePassword(fullName: String): String {
-        val namePart = fullName.replace(" ", "").take(4).lowercase()
-        val number = (1000..9999).random()
-        return "${namePart}@${number}"
-    }
-
     fun mapDocToUser(id: String, data: Map<String, Any>?): User? {
         data ?: return null
         return User(
@@ -127,7 +211,7 @@ class UserRepository(
             specialization = data["specialization"] as? String ?: "",
             studentId = data["studentId"] as? String ?: "",
             teacherId = data["teacherId"] as? String ?: "",
-            generatedPassword = data["generatedPassword"] as? String ?: ""
+            mustChangePassword = data["mustChangePassword"] as? Boolean ?: false
         )
     }
 }

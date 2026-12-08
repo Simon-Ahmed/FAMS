@@ -1,0 +1,235 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function callerExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function callerRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isCoordinator() {
+      return isSignedIn() && callerExists() && callerRole() == "coordinator";
+    }
+
+    function isTeacher() {
+      return isSignedIn() && callerExists() && callerRole() == "teacher";
+    }
+
+    function isClassRep() {
+      return isSignedIn() && callerExists() && callerRole() == "class_rep";
+    }
+
+    function isStudent() {
+      return isSignedIn() && callerExists() && callerRole() == "student";
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Users: provisioned via Cloud Functions or Coordinator (Spark fallback).
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isCoordinator() &&
+        request.resource.data.role in ["student", "teacher"];
+      allow update: if (
+          isOwner(userId) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(["mustChangePassword"]) &&
+          request.resource.data.mustChangePassword == false
+        ) || (
+          isCoordinator() &&
+          request.resource.data.role in ["student", "class_rep", "teacher"]
+        );
+      allow delete: if isCoordinator();
+    }
+
+    // Coordinator-managed academic & scheduling metadata
+    match /sections/{sectionId} {
+      allow read: if isSignedIn();
+      allow write: if isCoordinator();
+    }
+
+    match /subjects/{subjectId} {
+      allow read: if isSignedIn();
+      allow write: if isCoordinator();
+    }
+
+    match /rooms/{roomId} {
+      allow read: if isSignedIn();
+      allow write: if isCoordinator();
+    }
+
+    match /timeSlots/{slotId} {
+      allow read: if isSignedIn();
+      allow write: if isCoordinator();
+    }
+
+    match /teacherSubjects/{id} {
+      allow read: if isSignedIn();
+      allow write: if isCoordinator();
+    }
+
+    match /teacherUnavailability/{id} {
+      allow read: if isSignedIn();
+      allow write: if isCoordinator() || isTeacher();
+    }
+
+    match /config/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isCoordinator();
+    }
+
+    match /schedules/{scheduleId} {
+      allow read: if isSignedIn();
+      allow write: if isCoordinator();
+
+      match /entries/{entryId} {
+        allow read: if isSignedIn();
+        allow write: if isCoordinator();
+      }
+    }
+
+    // Attendance & QR attendance sessions
+    match /attendance/{recordId} {
+      allow read: if isSignedIn() && (
+        isCoordinator() || isTeacher() || resource == null || resource.data.studentId == request.auth.uid
+      );
+      allow create: if isTeacher() || isCoordinator() || (
+        (isStudent() || isClassRep()) &&
+        request.resource.data.studentId == request.auth.uid &&
+        !exists(/databases/$(database)/documents/attendance/$(recordId))
+      );
+      allow update: if isTeacher() || isCoordinator();
+      allow delete: if isCoordinator();
+    }
+
+    match /attendanceSessions/{sessionId} {
+      allow read: if isSignedIn();
+      allow create, update: if isTeacher() || isCoordinator();
+      allow delete: if isCoordinator();
+    }
+
+    match /teacherAttendance/{recordId} {
+      allow read: if isSignedIn() && (
+        isCoordinator() || isClassRep() || resource.data.teacherId == request.auth.uid
+      );
+      allow create: if isClassRep() || isCoordinator();
+      allow update, delete: if isCoordinator();
+    }
+
+    // Course materials, assignments, quizzes
+    match /materials/{id} {
+      allow read: if isSignedIn();
+      allow write: if isTeacher() || isCoordinator();
+    }
+
+    match /assignments/{id} {
+      allow read: if isSignedIn();
+      allow write: if isTeacher() || isCoordinator();
+    }
+
+    match /submissions/{id} {
+      allow read: if isSignedIn() && (
+        isTeacher() || isCoordinator() || resource.data.studentId == request.auth.uid
+      );
+      allow create: if (isStudent() || isClassRep()) &&
+        request.resource.data.studentId == request.auth.uid;
+      allow update: if isTeacher() || isCoordinator();
+      allow delete: if isCoordinator();
+    }
+
+    match /quizzes/{id} {
+      allow read: if isSignedIn();
+      allow write: if isTeacher() || isCoordinator();
+    }
+
+    match /quizSessions/{id} {
+      allow read: if isSignedIn() && (
+        isTeacher() || isCoordinator() || resource.data.studentId == request.auth.uid
+      );
+      allow create: if (isStudent() || isClassRep()) &&
+        request.resource.data.studentId == request.auth.uid;
+      allow update, delete: if isCoordinator();
+    }
+
+    match /grades/{id} {
+      allow read: if isSignedIn() && (
+        isTeacher() || isCoordinator() || resource.data.studentId == request.auth.uid
+      );
+      allow create, update: if isTeacher() || isCoordinator();
+      allow delete: if isCoordinator();
+    }
+
+    // Complaints
+    match /complaints/{id} {
+      allow read: if isSignedIn() && (
+        isCoordinator() ||
+        resource.data.studentId == request.auth.uid ||
+        resource.data.targetTeacherId == request.auth.uid
+      );
+      allow create: if (isStudent() || isClassRep()) &&
+        request.resource.data.studentId == request.auth.uid;
+      allow update: if isTeacher() || isCoordinator();
+      allow delete: if isCoordinator();
+    }
+
+    // Announcements & replies
+    match /announcements/{id} {
+      allow read: if isSignedIn();
+      allow create: if isTeacher() || isClassRep() || isCoordinator();
+      allow update: if isSignedIn() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(["replies"]);
+      allow delete: if isCoordinator();
+    }
+
+    // Notifications
+    match /notifications/{id} {
+      allow read, update: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn();
+      allow delete: if isCoordinator();
+    }
+
+    // Chat threads & messages
+    match /chatThreads/{threadId} {
+      allow read: if isSignedIn() && (
+        resource == null || request.auth.uid in resource.data.participantIds
+      );
+      allow create: if isSignedIn() && request.auth.uid in request.resource.data.participantIds;
+      allow update: if isSignedIn() && request.auth.uid in resource.data.participantIds;
+
+      match /messages/{msgId} {
+        allow read, create: if isSignedIn() &&
+          request.auth.uid in get(/databases/$(database)/documents/chatThreads/$(threadId)).data.participantIds;
+      }
+    }
+
+    // Personal student utilities
+    match /notes/{id} {
+      allow read, update, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+    }
+
+    match /todos/{id} {
+      allow read, update, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+    }
+
+    match /universityInfo/{id} {
+      allow read: if isSignedIn();
+      allow write: if isCoordinator();
+    }
+
+    // Deny everything else by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -27,6 +27,20 @@ data class TeacherAttendanceRecord(
     val markedByRepId: String = ""
 )
 
+data class AttendanceSession(
+    val id: String = "",
+    val code: String = "",
+    val teacherId: String = "",
+    val teacherName: String = "",
+    val sectionId: String = "",
+    val subjectId: String = "",
+    val subjectName: String = "",
+    val date: String = "",
+    val createdAt: Long = 0L,
+    val expiresAt: Long = 0L,
+    val isActive: Boolean = true
+)
+
 enum class AttendanceStatus(val value: String) {
     PRESENT("present"),
     ABSENT("absent"),
