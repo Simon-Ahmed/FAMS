@@ -22,6 +22,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -33,6 +34,7 @@ import coil.compose.rememberAsyncImagePainter
 import com.fams.app.domain.model.UserRole
 import com.fams.app.ui.i18n.LocalAppStrings
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LoginScreen(
     onLoginSuccess: (UserRole) -> Unit,
@@ -60,14 +62,14 @@ fun LoginScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Dark gradient overlay
+        // Dark blue gradient overlay
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                             MaterialTheme.colorScheme.background.copy(alpha = 0.95f)
                         )
                     )
@@ -82,22 +84,23 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Spacer(modifier = Modifier.height(60.dp))
+            Spacer(modifier = Modifier.height(40.dp))
 
             // App title
             Text(
                 text = "FAMS",
                 style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onPrimary
+                color = MaterialTheme.colorScheme.onPrimary,
+                fontWeight = FontWeight.Bold
             )
             Text(
                 text = strings.appFullName,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f),
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(40.dp))
+            Spacer(modifier = Modifier.height(28.dp))
 
             // Login card
             Card(
@@ -115,7 +118,8 @@ fun LoginScreen(
                     Text(
                         text = strings.signIn,
                         style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold
                     )
 
                     // Email field
@@ -214,22 +218,58 @@ fun LoginScreen(
                         }
                     }
 
-                    TextButton(onClick = viewModel::onForgotPasswordClick,
-                        modifier = Modifier.fillMaxWidth()) {
+                    TextButton(
+                        onClick = viewModel::onForgotPasswordClick,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Text("Forgot password?", style = MaterialTheme.typography.bodyMedium)
                     }
 
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+
+                    // Quick Demo Jump Access Section
                     Text(
-                        text = "Contact your coordinator if you don't have an account.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = "🚀 Quick Demo Access (Mock Mode)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { viewModel.loginAsDemoRole(UserRole.COORDINATOR) },
+                            label = { Text("👑 Coordinator") }
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = { viewModel.loginAsDemoRole(UserRole.TEACHER) },
+                            label = { Text("👨‍🏫 Teacher") }
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = { viewModel.loginAsDemoRole(UserRole.STUDENT) },
+                            label = { Text("🎓 Student") }
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = { viewModel.loginAsDemoRole(UserRole.CLASS_REP) },
+                            label = { Text("📢 Class Rep") }
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(40.dp))
+            Spacer(modifier = Modifier.height(30.dp))
         }
     }
 

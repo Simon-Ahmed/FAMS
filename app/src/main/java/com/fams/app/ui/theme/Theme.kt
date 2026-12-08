@@ -8,35 +8,35 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 private val LightColorScheme = lightColorScheme(
-    primary = ForestGreen,
-    onPrimary = OnForestGreen,
-    primaryContainer = ForestGreenLight,
-    onPrimaryContainer = Color(0xFF002200),
-    secondary = Teal,
+    primary = PrimaryBlue,
+    onPrimary = OnPrimaryBlue,
+    primaryContainer = PrimaryBlueLight,
+    onPrimaryContainer = Color(0xFF001D36),
+    secondary = AccentBlue,
     onSecondary = Color.White,
     background = BackgroundLight,
     onBackground = OnBackgroundLight,
     surface = SurfaceLight,
     onSurface = OnSurfaceLight,
     surfaceVariant = SurfaceVariantLight,
-    onSurfaceVariant = Color(0xFF3F4F3F),
+    onSurfaceVariant = Color(0xFF3B4856),
     error = ErrorRed,
     onError = Color.White
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = ForestGreenLight,
-    onPrimary = Color(0xFF003A00),
-    primaryContainer = ForestGreenDark,
-    onPrimaryContainer = Color(0xFF98F990),
-    secondary = Color(0xFF4DB6AC),
-    onSecondary = Color(0xFF00201D),
+    primary = PrimaryBlueLight,
+    onPrimary = Color(0xFF00325B),
+    primaryContainer = PrimaryBlueDark,
+    onPrimaryContainer = Color(0xFFD1E4FF),
+    secondary = Color(0xFF4FC3F7),
+    onSecondary = Color(0xFF00364A),
     background = BackgroundDark,
     onBackground = OnBackgroundDark,
     surface = SurfaceDark,
     onSurface = OnSurfaceDark,
     surfaceVariant = SurfaceVariantDark,
-    onSurfaceVariant = Color(0xFFBDCBBD),
+    onSurfaceVariant = Color(0xFFC0D0E0),
     error = Color(0xFFCF6679),
     onError = Color(0xFF640020)
 )
