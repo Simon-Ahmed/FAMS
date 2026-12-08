@@ -50,6 +50,14 @@ enum class AttendanceStatus(val value: String) {
     }
 }
 
+enum class AttachmentType(val value: String) {
+    LOCAL_FILE("local"),
+    EXTERNAL_URL("url");
+    companion object {
+        fun from(v: String) = values().firstOrNull { it.value == v } ?: EXTERNAL_URL
+    }
+}
+
 // ── Materials ─────────────────────────────────────────────────────────────────
 
 data class Material(
@@ -62,6 +70,7 @@ data class Material(
     val uploaderName: String = "",
     val fileUrl: String = "",
     val fileName: String = "",
+    val attachmentType: String = "url",
     val uploadedAt: Long = 0L
 )
 
@@ -87,6 +96,7 @@ data class Submission(
     val textResponse: String = "",
     val fileUrl: String = "",
     val fileName: String = "",
+    val attachmentType: String = "url",
     val submittedAt: Long = 0L,
     val grade: Double? = null,
     val feedback: String = ""

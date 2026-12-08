@@ -1,5 +1,9 @@
 package com.fams.app.ui.screens.teacher
 
+import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,9 +18,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.fams.app.domain.model.*
 import com.fams.app.ui.components.QrCodeGenerator
+import com.fams.app.ui.util.FileHelper
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -149,6 +155,7 @@ fun AttendanceTab(state: TeacherUiState, viewModel: TeacherViewModel, sectionId:
 
 @Composable
 fun MaterialsTab(state: TeacherUiState, viewModel: TeacherViewModel, sectionId: String) {
+    val context = LocalContext.current
     var showAddDialog by remember { mutableStateOf(false) }
     val mats = state.materials.filter { it.sectionId == sectionId }
     Box(modifier = Modifier.fillMaxSize()) {
@@ -159,18 +166,39 @@ fun MaterialsTab(state: TeacherUiState, viewModel: TeacherViewModel, sectionId: 
                     Row(modifier = Modifier.padding(12.dp).fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        Row(modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.PictureAsPdf, null,
-                                tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(32.dp))
-                            Column {
+                                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(mat.title, style = MaterialTheme.typography.titleSmall)
                                 Text(mat.subjectName, style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (mat.fileName.isNotBlank()) {
+                                    Text(
+                                        text = "File: ${mat.fileName}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
                             }
                         }
-                        IconButton(onClick = { viewModel.deleteMaterial(mat.id, sectionId) }) {
-                            Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (mat.fileUrl.isNotBlank()) {
+                                IconButton(onClick = {
+                                    FileHelper.openFileOrUrl(context, mat.fileUrl, mat.attachmentType)
+                                }) {
+                                    Icon(
+                                        imageVector = if (mat.attachmentType == "local") Icons.Default.InsertDriveFile else Icons.Default.OpenInNew,
+                                        contentDescription = "Open Material",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            IconButton(onClick = { viewModel.deleteMaterial(mat.id, sectionId) }) {
+                                Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }
@@ -181,41 +209,197 @@ fun MaterialsTab(state: TeacherUiState, viewModel: TeacherViewModel, sectionId: 
     }
     if (showAddDialog) {
         val subjects = state.schedule.filter { it.sectionId == sectionId }.map { it.subjectId to it.subjectName }.distinct()
-        AddMaterialDialog(subjects = subjects, onDismiss = { showAddDialog = false },
-            onConfirm = { title, subId, subName ->
-                viewModel.addMaterial(Material(title = title, subjectId = subId, subjectName = subName,
-                    sectionId = sectionId, uploadedBy = state.currentUser?.uid ?: "",
-                    uploaderName = state.currentUser?.fullName ?: ""))
+        AddMaterialDialog(
+            subjects = subjects,
+            onDismiss = { showAddDialog = false },
+            onConfirm = { title, subId, subName, fileUrl, fileName, attachmentType ->
+                viewModel.addMaterial(
+                    Material(
+                        title = title,
+                        subjectId = subId,
+                        subjectName = subName,
+                        sectionId = sectionId,
+                        uploadedBy = state.currentUser?.uid ?: "",
+                        uploaderName = state.currentUser?.fullName ?: "",
+                        fileUrl = fileUrl,
+                        fileName = fileName,
+                        attachmentType = attachmentType
+                    )
+                )
                 showAddDialog = false
-            })
+            }
+        )
     }
 }
 
 @Composable
-fun AddMaterialDialog(subjects: List<Pair<String,String>>, onDismiss: () -> Unit,
-    onConfirm: (String, String, String) -> Unit) {
+fun AddMaterialDialog(
+    subjects: List<Pair<String, String>>,
+    onDismiss: () -> Unit,
+    onConfirm: (title: String, subjectId: String, subjectName: String, fileUrl: String, fileName: String, attachmentType: String) -> Unit
+) {
+    val context = LocalContext.current
     var title by remember { mutableStateOf("") }
     var sel by remember { mutableStateOf(subjects.firstOrNull()) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Add Material") },
+    var attachmentType by remember { mutableStateOf("url") } // "url" or "local"
+    var webUrl by remember { mutableStateOf("") }
+    var selectedFileUri by remember { mutableStateOf<String>("") }
+    var selectedFileName by remember { mutableStateOf<String>("") }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) { }
+            selectedFileUri = uri.toString()
+            selectedFileName = FileHelper.getFileNameFromUri(context, uri)
+            errorMessage = null
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Course Material") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it },
-                    label = { Text("Title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it; errorMessage = null },
+                    label = { Text("Material Title") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                Text("Subject:", style = MaterialTheme.typography.labelMedium)
                 subjects.forEach { (id, name) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = sel?.first == id, onClick = { sel = id to name })
-                        Text(name)
+                        Text(name, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                Text("File upload requires Firebase Storage (Blaze plan).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                HorizontalDivider()
+
+                Text("Attachment Method:", style = MaterialTheme.typography.labelMedium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = attachmentType == "url",
+                        onClick = { attachmentType = "url"; errorMessage = null },
+                        label = { Text("Shareable Web URL") },
+                        leadingIcon = { Icon(Icons.Default.Link, null, Modifier.size(16.dp)) }
+                    )
+                    FilterChip(
+                        selected = attachmentType == "local",
+                        onClick = { attachmentType = "local"; errorMessage = null },
+                        label = { Text("Local File") },
+                        leadingIcon = { Icon(Icons.Default.AttachFile, null, Modifier.size(16.dp)) }
+                    )
+                }
+
+                if (attachmentType == "url") {
+                    OutlinedTextField(
+                        value = webUrl,
+                        onValueChange = { webUrl = it; errorMessage = null },
+                        label = { Text("Web URL (Google Drive / Web link)") },
+                        placeholder = { Text("https://drive.google.com/...") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Text(
+                        text = "ℹ️ Shared web URLs are openable by all students in your class.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Button(
+                        onClick = {
+                            filePickerLauncher.launch(
+                                arrayOf(
+                                    "application/pdf",
+                                    "application/msword",
+                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                    "image/*",
+                                    "*/*"
+                                )
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.AttachFile, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (selectedFileName.isBlank()) "Choose File from Device" else "Change File")
+                    }
+                    if (selectedFileName.isNotBlank()) {
+                        Text(
+                            text = "Selected: $selectedFileName",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Text(
+                        text = "ℹ️ Local files selected via SAF remain openable on this device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (errorMessage != null) {
+                    Text(
+                        text = errorMessage!!,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
         },
         confirmButton = {
-            Button(onClick = { val s = sel ?: return@Button; if (title.isNotBlank()) onConfirm(title, s.first, s.second) }) { Text("Add") }
+            Button(
+                onClick = {
+                    val s = sel ?: run {
+                        errorMessage = "Please select a subject."
+                        return@Button
+                    }
+                    if (title.isBlank()) {
+                        errorMessage = "Please enter a material title."
+                        return@Button
+                    }
+                    if (attachmentType == "url") {
+                        if (webUrl.isBlank()) {
+                            errorMessage = "Please enter a web URL."
+                            return@Button
+                        }
+                        if (!FileHelper.isValidHttpUrl(webUrl)) {
+                            errorMessage = "Enter a valid URL starting with http:// or https://"
+                            return@Button
+                        }
+                        onConfirm(title, s.first, s.second, webUrl.trim(), "Shared Link", "url")
+                    } else {
+                        if (selectedFileUri.isBlank()) {
+                            errorMessage = "Please select a local file."
+                            return@Button
+                        }
+                        onConfirm(title, s.first, s.second, selectedFileUri, selectedFileName, "local")
+                    }
+                }
+            ) {
+                Text("Add Material")
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
     )
 }
 
@@ -279,20 +463,40 @@ fun AssignmentsTab(state: TeacherUiState, viewModel: TeacherViewModel, sectionId
 
 @Composable
 fun SubmissionCard(sub: Submission, onGrade: (Double, String) -> Unit) {
+    val context = LocalContext.current
     var showGrade by remember { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(sub.studentName, style = MaterialTheme.typography.titleSmall)
                 if (sub.grade != null) Badge { Text("${sub.grade.toInt()}") }
                 else TextButton(onClick = { showGrade = true }) { Text("Grade") }
             }
-            if (sub.textResponse.isNotBlank())
+            if (sub.textResponse.isNotBlank()) {
                 Text(sub.textResponse, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (sub.feedback.isNotBlank())
+            }
+            if (sub.fileUrl.isNotBlank()) {
+                OutlinedButton(
+                    onClick = { FileHelper.openFileOrUrl(context, sub.fileUrl, sub.attachmentType) },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = if (sub.attachmentType == "local") Icons.Default.InsertDriveFile else Icons.Default.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (sub.fileName.isNotBlank()) "Open ${sub.fileName}" else "Open Attachment",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+            if (sub.feedback.isNotBlank()) {
                 Text("Feedback: ${sub.feedback}", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary)
+            }
         }
     }
     if (showGrade) GradeDialog(onDismiss = { showGrade = false },
