@@ -273,16 +273,6 @@ fun CoordinatorAttendanceTab(uiState: CoordinatorUiState, viewModel: Coordinator
                 AttendanceRecordRow(record)
             }
         }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        Text("Teacher Attendance", style = MaterialTheme.typography.titleMedium)
-        if (uiState.teacherAttendanceRecords.isEmpty()) {
-            Text("No teacher attendance data found.", style = MaterialTheme.typography.bodyMedium)
-        } else {
-            uiState.teacherAttendanceRecords.forEach { record ->
-                TeacherAttendanceRecordRow(record)
-            }
-        }
     }
 }
 

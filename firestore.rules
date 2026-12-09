@@ -119,10 +119,9 @@ service cloud.firestore {
 
     match /teacherAttendance/{recordId} {
       allow read: if isSignedIn() && (
-        isCoordinator() || isClassRep() || resource.data.teacherId == request.auth.uid
+        isCoordinator() || resource.data.teacherId == request.auth.uid
       );
-      allow create: if isClassRep() || isCoordinator();
-      allow update, delete: if isCoordinator();
+      allow create, update, delete: if isCoordinator();
     }
 
     // Course materials, assignments, quizzes

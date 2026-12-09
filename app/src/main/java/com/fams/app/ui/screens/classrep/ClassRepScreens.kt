@@ -24,11 +24,9 @@ import java.util.*
 
 @Composable
 fun ClassRepHomeScreen(state: ClassRepUiState, viewModel: ClassRepViewModel) {
-    val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-    val todayTeacherAtt = state.teacherAttendance.filter { it.date == today }
-    val pendingClasses = state.todayClasses.filter { entry ->
-        todayTeacherAtt.none { it.subjectId == entry.subjectId }
-    }
+    val presentCount = state.attendanceRecords.count { it.status == AttendanceStatus.PRESENT }
+    val myAttendanceRate = if (state.attendanceRecords.isEmpty()) 0
+    else ((presentCount.toFloat() / state.attendanceRecords.size) * 100f).toInt()
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
@@ -43,23 +41,31 @@ fun ClassRepHomeScreen(state: ClassRepUiState, viewModel: ClassRepViewModel) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FamsStatCard(Modifier.weight(1f), Icons.Default.Today, "Today's Classes",
                     state.todayClasses.size.toString(), MaterialTheme.colorScheme.primaryContainer)
-                FamsStatCard(Modifier.weight(1f), Icons.Default.HowToReg, "Marked",
-                    todayTeacherAtt.size.toString(), MaterialTheme.colorScheme.secondaryContainer)
+                FamsStatCard(Modifier.weight(1f), Icons.Default.BarChart, "My Attendance",
+                    "$myAttendanceRate%", MaterialTheme.colorScheme.secondaryContainer)
             }
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FamsStatCard(Modifier.weight(1f), Icons.Default.Warning, "Pending",
-                    pendingClasses.size.toString(),
-                    if (pendingClasses.isNotEmpty()) MaterialTheme.colorScheme.errorContainer
-                    else MaterialTheme.colorScheme.tertiaryContainer)
+                FamsStatCard(Modifier.weight(1f), Icons.Default.Assignment, "Assignments",
+                    state.assignments.size.toString(), MaterialTheme.colorScheme.tertiaryContainer)
                 FamsStatCard(Modifier.weight(1f), Icons.Default.Campaign, "Announcements",
                     state.announcements.size.toString(), MaterialTheme.colorScheme.surfaceVariant)
             }
         }
 
-        item { Text("Today's Classes — Teacher Status", style = MaterialTheme.typography.titleMedium) }
+        item { Text("Today's Classes", style = MaterialTheme.typography.titleMedium) }
+        if (state.todayClasses.isEmpty()) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "No classes scheduled today",
+                        modifier = Modifier.padding(16.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
         items(state.todayClasses) { entry ->
-            val att = todayTeacherAtt.find { it.subjectId == entry.subjectId }
             Card(modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.padding(12.dp).fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -70,16 +76,11 @@ fun ClassRepHomeScreen(state: ClassRepUiState, viewModel: ClassRepViewModel) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (att != null) {
-                        val (color, label) = when (att.status) {
-                            AttendanceStatus.PRESENT -> MaterialTheme.colorScheme.primary to "Present"
-                            AttendanceStatus.ABSENT -> MaterialTheme.colorScheme.error to "Absent"
-                            AttendanceStatus.LATE -> androidx.compose.ui.graphics.Color(0xFFFFA000) to "Late"
-                        }
-                        Badge(containerColor = color) { Text(label) }
-                    } else {
-                        AssistChip(onClick = {}, label = { Text("Not marked") })
-                    }
+                    Text(
+                        entry.roomName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
         }
@@ -140,78 +141,6 @@ fun ClassRepScheduleScreen(state: ClassRepUiState) {
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-// ── Attendance Screen ─────────────────────────────────────────────────────────
-
-@Composable
-fun ClassRepAttendanceScreen(state: ClassRepUiState, viewModel: ClassRepViewModel) {
-    val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-    val todayAtt = state.teacherAttendance.filter { it.date == today }
-
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Text("Teacher Attendance", style = MaterialTheme.typography.titleMedium)
-            Text("Mark attendance for teachers in your section today.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-
-        items(state.todayClasses) { entry ->
-            val existing = todayAtt.find { it.subjectId == entry.subjectId }
-            var selectedStatus by remember { mutableStateOf(existing?.status) }
-
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(entry.subjectName, style = MaterialTheme.typography.titleMedium)
-                    Text("${entry.teacherName} • ${entry.startTime}–${entry.endTime}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(12.dp))
-
-                    if (existing != null) {
-                        val (color, label) = when (existing.status) {
-                            AttendanceStatus.PRESENT -> MaterialTheme.colorScheme.primary to "Present"
-                            AttendanceStatus.ABSENT -> MaterialTheme.colorScheme.error to "Absent"
-                            AttendanceStatus.LATE -> androidx.compose.ui.graphics.Color(0xFFFFA000) to "Late"
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Default.CheckCircle, null, tint = color, modifier = Modifier.size(20.dp))
-                            Text("Marked as $label", color = color, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(AttendanceStatus.PRESENT to "Present",
-                                AttendanceStatus.ABSENT to "Absent",
-                                AttendanceStatus.LATE to "Late").forEach { (status, label) ->
-                                FilterChip(selected = selectedStatus == status,
-                                    onClick = { selectedStatus = status },
-                                    label = { Text(label) })
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Button(onClick = {
-                            selectedStatus?.let { s ->
-                                viewModel.markTeacherAttendance(entry.teacherId, entry.teacherName,
-                                    entry.subjectId, entry.subjectName, s)
-                            }
-                        }, enabled = selectedStatus != null, modifier = Modifier.fillMaxWidth()) {
-                            Text("Submit")
-                        }
-                    }
-                }
-            }
-        }
-
-        if (state.todayClasses.isEmpty()) {
-            item {
-                Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    Text("No classes scheduled today.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

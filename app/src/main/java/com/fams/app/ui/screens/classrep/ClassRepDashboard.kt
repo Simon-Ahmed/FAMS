@@ -56,7 +56,6 @@ fun ClassRepDashboard(
         strings.home to Icons.Default.Home,
         strings.schedule to Icons.Default.CalendarMonth,
         strings.courses to Icons.Default.MenuBook,
-        strings.attendance to Icons.Default.HowToReg,
         strings.chat to Icons.Default.Forum
     )
 
@@ -131,8 +130,7 @@ fun ClassRepDashboard(
                         0 -> ClassRepHomeScreen(state, viewModel)
                         1 -> ClassRepScheduleScreen(state)
                         2 -> ClassRepCoursesScreen(state, viewModel)
-                        3 -> ClassRepAttendanceScreen(state, viewModel)
-                        4 -> ClassRepCommsScreen(state, viewModel)
+                        3 -> ClassRepCommsScreen(state, viewModel)
                     }
                 }
             }

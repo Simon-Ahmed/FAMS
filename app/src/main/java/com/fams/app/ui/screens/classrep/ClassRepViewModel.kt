@@ -22,7 +22,6 @@ data class ClassRepUiState(
     val currentUser: User? = null,
     val schedule: List<ScheduleEntry> = emptyList(),
     val todayClasses: List<ScheduleEntry> = emptyList(),
-    val teacherAttendance: List<TeacherAttendanceRecord> = emptyList(),
     val announcements: List<Announcement> = emptyList(),
     val notifications: List<AppNotification> = emptyList(),
     val chatThreads: List<ChatThread> = emptyList(),
@@ -66,7 +65,6 @@ class ClassRepViewModel(
             _state.value = _state.value.copy(isLoading = true)
             val schedule = repo.getScheduleForSection(user.sectionId).getOrElse { emptyList() }
             val today = schedule.filter { it.day.equals(todayName(), ignoreCase = true) }
-            val teacherAtt = repo.getTeacherAttendanceForSection(user.sectionId).getOrElse { emptyList() }
             val announcements = repo.getAnnouncements(user.uid, "class_rep", user.sectionId).getOrElse { emptyList() }
             val notifications = repo.getNotifications(user.uid).getOrElse { emptyList() }
             val chatThreads = repo.getChatThreads(user.uid).getOrElse { emptyList() }
@@ -81,29 +79,11 @@ class ClassRepViewModel(
             }
             _state.value = _state.value.copy(
                 schedule = schedule, todayClasses = today,
-                teacherAttendance = teacherAtt, announcements = announcements,
+                announcements = announcements,
                 notifications = notifications, chatThreads = chatThreads,
                 materials = materials, assignments = assignments,
                 mySubmissions = submissionsMap, grades = grades,
                 attendanceRecords = attendance, quizzes = quizzes, isLoading = false
-            )
-        }
-    }
-
-    fun markTeacherAttendance(teacherId: String, teacherName: String, subjectId: String,
-                              subjectName: String, status: AttendanceStatus) {
-        viewModelScope.launch {
-            val user = _state.value.currentUser ?: return@launch
-            val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-            val record = TeacherAttendanceRecord(teacherId = teacherId, teacherName = teacherName,
-                sectionId = user.sectionId, subjectId = subjectId, subjectName = subjectName,
-                date = today, status = status, markedByRepId = user.uid)
-            repo.submitTeacherAttendance(record).fold(
-                onSuccess = {
-                    loadAll(user)
-                    _state.value = _state.value.copy(successMessage = "Teacher attendance marked")
-                },
-                onFailure = { _state.value = _state.value.copy(errorMessage = it.message) }
             )
         }
     }
