@@ -82,31 +82,48 @@ fun ClassRepMaterialsTab(state: ClassRepUiState, subjectId: String) {
         if (mats.isEmpty()) item { Text("No materials uploaded yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(mats) { mat ->
             Card(modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.PictureAsPdf, null,
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(mat.title, style = MaterialTheme.typography.titleSmall)
-                        Text("By ${mat.uploaderName}", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (mat.fileName.isNotBlank()) {
-                            Text(
-                                text = "File: ${mat.fileName}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
+                Row(
+                    modifier = Modifier.padding(12.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PictureAsPdf,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(mat.title, style = MaterialTheme.typography.titleSmall)
+                            Text("By ${mat.uploaderName}", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (mat.fileName.isNotBlank()) {
+                                Text(
+                                    text = "📁 ${mat.fileName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
                         }
                     }
+
                     if (mat.fileUrl.isNotBlank()) {
-                        IconButton(onClick = {
-                            FileHelper.openFileOrUrl(context, mat.fileUrl, mat.attachmentType)
-                        }) {
+                        OutlinedButton(
+                            onClick = { FileHelper.openFileOrUrl(context, mat.fileUrl, mat.attachmentType) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
                             Icon(
                                 imageVector = if (mat.attachmentType == "local") Icons.Default.InsertDriveFile else Icons.Default.Download,
-                                contentDescription = "Open Material",
-                                tint = MaterialTheme.colorScheme.primary
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
                             )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Download / Open", style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
