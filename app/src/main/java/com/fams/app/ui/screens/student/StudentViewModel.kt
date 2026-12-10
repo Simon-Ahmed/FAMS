@@ -35,6 +35,7 @@ data class StudentUiState(
     val notifications: List<AppNotification> = emptyList(),
     val chatThreads: List<ChatThread> = emptyList(),
     val messages: List<ChatMessage> = emptyList(),
+    val availableUsers: List<User> = emptyList(),
     val notes: List<com.fams.app.domain.model.Note> = emptyList(),
     val todos: List<com.fams.app.domain.model.TodoItem> = emptyList(),
     val uniInfo: List<com.fams.app.domain.model.UniversityInfo> = emptyList(),
@@ -228,6 +229,22 @@ class StudentViewModel(
             val threadId = repo.chatThreadId(user.uid, otherUserId)
             val msgs = repo.getMessages(threadId).getOrElse { emptyList() }
             _state.value = _state.value.copy(messages = msgs)
+        }
+    }
+
+    fun loadAvailableUsers() {
+        viewModelScope.launch {
+            val user = _state.value.currentUser ?: return@launch
+            val schedule = _state.value.schedule
+            val teacherIds = schedule.map { it.teacherId }.distinct()
+            val teachersResult = com.fams.app.data.repository.UserRepository().getAllTeachers().getOrElse { emptyList() }
+            val relevantTeachers = teachersResult.filter { it.uid in teacherIds || teacherIds.isEmpty() }
+
+            val studentsResult = com.fams.app.data.repository.UserRepository().getAllStudents().getOrElse { emptyList() }
+            val sectionStudents = studentsResult.filter { it.sectionId == user.sectionId && it.uid != user.uid }
+
+            val combined = (relevantTeachers + sectionStudents).distinctBy { it.uid }
+            _state.value = _state.value.copy(availableUsers = combined)
         }
     }
 

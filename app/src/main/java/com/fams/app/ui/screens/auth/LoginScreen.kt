@@ -36,7 +36,6 @@ import com.fams.app.R
 import com.fams.app.domain.model.UserRole
 import com.fams.app.ui.i18n.LocalAppStrings
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LoginScreen(
     onLoginSuccess: (UserRole) -> Unit,
@@ -234,48 +233,6 @@ fun LoginScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Forgot password?", style = MaterialTheme.typography.bodyMedium)
-                    }
-
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        modifier = Modifier.padding(vertical = 4.dp)
-                    )
-
-                    // Quick Demo Jump Access Section
-                    Text(
-                        text = "🚀 Quick Demo Access (Mock Mode)",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = false,
-                            onClick = { viewModel.loginAsDemoRole(UserRole.COORDINATOR) },
-                            label = { Text("👑 Coordinator") }
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = { viewModel.loginAsDemoRole(UserRole.TEACHER) },
-                            label = { Text("👨‍🏫 Teacher") }
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = { viewModel.loginAsDemoRole(UserRole.STUDENT) },
-                            label = { Text("🎓 Student") }
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = { viewModel.loginAsDemoRole(UserRole.CLASS_REP) },
-                            label = { Text("📢 Class Rep") }
-                        )
                     }
                 }
             }
