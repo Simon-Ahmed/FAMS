@@ -21,9 +21,9 @@
 *   **Security:** Role-based Firestore Security Rules (`firestore.rules`), server-side account provisioning (`createUserAccount`), and first-login forced password change
 *   **Architecture:** MVVM + Activity-scoped `SessionViewModel`
 
-## 🧪 Local Development (Firebase Emulators)
-1. Start emulators from the project root: `firebase emulators:start`
-2. By default, debug builds connect to `10.0.2.2` (Android Emulator). To test on a physical device over Wi-Fi, add `FAMS_EMULATOR_HOST=<your-pc-lan-ip>` to `local.properties`.
+## 🔥 Firebase Setup & Local Development
+1. **Centralized Firebase (`fams-development`):** Debug and release builds connect to the shared `fams-development` Firebase project by default. Place the team's `google-services.json` in `app/google-services.json` (gitignored for security) before building in Android Studio.
+2. **Optional Firebase Emulators:** To run against local emulators instead of the cloud project, start `firebase emulators:start` from the repository root and add `FAMS_USE_EMULATOR=true` to `local.properties` (and `FAMS_EMULATOR_HOST=<your-pc-lan-ip>` when testing on a physical phone over Wi-Fi).
 
 ## 👥 Contributors
 

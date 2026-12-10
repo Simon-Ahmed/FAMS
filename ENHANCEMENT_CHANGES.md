@@ -109,7 +109,7 @@ This document tracks all enhancements made to the **Freshman Academic Management
 ### Key Files Modified
 - `app/src/main/java/com/fams/app/ui/theme/Color.kt`, `Theme.kt`
 - `app/src/main/java/com/fams/app/ui/components/StatCard.kt`
-- `app/src/main/java/com/fams/app/ui/screens/coordinator/CoordinatorDashboard.kt`, `CoordinatorHomeTab.kt`, `ScheduleScreen.kt`
+- `app/src/main/java/com/fams/app/ui/screens/coordinator/CoordinatorDashboard.kt`, `CoordinatorHomeTab.kt`
 
 ---
 
@@ -286,3 +286,25 @@ This document tracks all enhancements made to the **Freshman Academic Management
 - `app/src/main/java/com/fams/app/ui/theme/Color.kt`, `Theme.kt`
 - `app/src/main/java/com/fams/app/ui/components/StatCard.kt`
 - `app/src/main/java/com/fams/app/ui/screens/coordinator/CoordinatorDashboard.kt`, `CoordinatorHomeTab.kt`
+
+---
+
+## Milestone 10: Attachments Integration, Branding, Class Rep Cleanup & QR Check-In
+**Status:** Implemented on `development`
+
+### Enhancements Implemented
+1. **File Upload, Download & Attachments (PR #4 — Shambel)**
+   - Added device file picker (`FileHelper`) and attachment upload/download flows for course materials and assignment submissions across Teacher, Student, and Class Rep screens.
+2. **DBU FAMS App Icon & Branding**
+   - Updated the Android launcher icon (`ic_launcher`) and splash/login branding with the Debre Birhan University FAMS shield emblem.
+3. **Class Rep Role Simplification**
+   - Removed teacher-attendance marking from `ClassRepDashboard`, `ClassRepScreens`, `ClassRepViewModel`, `CoordinatorAttendanceTab`, and `firestore.rules` so Class Reps focus on announcements, schedules, courses, and peer/teacher chat.
+4. **Shared `QrCheckInDialog` & Class Rep QR Attendance Check-In**
+   - Extracted `QrCheckInDialog` into `app/src/main/java/com/fams/app/ui/components/QrCheckInDialog.kt` (reused by both `StudentScreens` and `ClassRepCourses`) and added `checkInWithQrCode(code)` to `ClassRepViewModel` so Class Reps can check into their own classes via QR scan or 6-character code.
+
+### Key Files Added / Modified
+- `app/src/main/java/com/fams/app/ui/components/QrCheckInDialog.kt` (new)
+- `app/src/main/java/com/fams/app/ui/screens/student/StudentScreens.kt`
+- `app/src/main/java/com/fams/app/ui/screens/classrep/ClassRepViewModel.kt`, `ClassRepCourses.kt`, `ClassRepDashboard.kt`, `ClassRepScreens.kt`
+- `app/src/main/java/com/fams/app/ui/screens/coordinator/CoordinatorAttendanceTab.kt`
+- `firestore.rules`

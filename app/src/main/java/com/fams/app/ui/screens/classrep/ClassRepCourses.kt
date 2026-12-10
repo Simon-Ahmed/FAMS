@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.fams.app.domain.model.*
+import com.fams.app.ui.components.QrCheckInDialog
 import com.fams.app.ui.util.FileHelper
 import java.text.SimpleDateFormat
 import java.util.*
@@ -67,7 +68,7 @@ fun ClassRepCoursesScreen(state: ClassRepUiState, viewModel: ClassRepViewModel) 
                 1 -> ClassRepAssignmentsTab(state, viewModel, subId)
                 2 -> ClassRepQuizzesTab(state, viewModel, subId)
                 3 -> ClassRepGradesTab(state, subId)
-                4 -> ClassRepAttendanceTab(state, subId)
+                4 -> ClassRepAttendanceTab(state, viewModel, subId)
             }
         }
     }
@@ -368,16 +369,28 @@ fun ClassRepGradesTab(state: ClassRepUiState, subjectId: String) {
 }
 
 @Composable
-fun ClassRepAttendanceTab(state: ClassRepUiState, subjectId: String) {
+fun ClassRepAttendanceTab(state: ClassRepUiState, viewModel: ClassRepViewModel, subjectId: String) {
     val records = state.attendanceRecords.filter { it.subjectId == subjectId }
     val present = records.count { it.status == AttendanceStatus.PRESENT }
     val rate = if (records.isEmpty()) 0f else present.toFloat() / records.size * 100f
+    var showQrDialog by remember { mutableStateOf(false) }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Attendance Rate", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Attendance Rate", style = MaterialTheme.typography.titleMedium)
+                        OutlinedButton(onClick = { showQrDialog = true }) {
+                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("QR Check-In")
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("${rate.toInt()}%", style = MaterialTheme.typography.headlineMedium,
@@ -408,5 +421,12 @@ fun ClassRepAttendanceTab(state: ClassRepUiState, subjectId: String) {
                 }
             }
         }
+    }
+
+    if (showQrDialog) {
+        QrCheckInDialog(
+            onDismiss = { showQrDialog = false },
+            onSubmitCode = { viewModel.checkInWithQrCode(it) }
+        )
     }
 }

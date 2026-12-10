@@ -12,7 +12,7 @@
 
 | No. | Name | Role | Repository |
 |---|---|---|---|
-| 1 | Abenezer | Project Leader & Developer | [Central Repository](https://github.com/abenezerandualem4-byte/enhanced-FAMS-SE4th-group-12-2019) |
+| 1 | Abenezer | Project Leader & Developer | [Central Repository](https://github.com/ebenezerandualem4-byte/enhanced-FAMS-SE4th-group-12-2019) |
 | 2 | Shambel | Developer | Repository link pending |
 | 3 | Naomi | Developer | Repository link pending |
 
@@ -20,7 +20,7 @@
 
 | Member | Repository Link | Status |
 |---|---|---|
-| Abenezer | [enhanced-FAMS-SE4th-group-12-2019](https://github.com/abenezerandualem4-byte/enhanced-FAMS-SE4th-group-12-2019) | Available |
+| Abenezer | [enhanced-FAMS-SE4th-group-12-2019](https://github.com/ebenezerandualem4-byte/enhanced-FAMS-SE4th-group-12-2019) | Available |
 | Shambel | To be added | Pending fork |
 | Naomi | To be added | Pending fork |
 
@@ -80,13 +80,14 @@ Enhance the existing Freshman Academic Management System by improving academic m
 
 ## 8. Project Status
 
-**Current Phase:** Project Setup and Development Preparation
+**Current Phase:** Integration, UI/UX Polish, and Final Verification
 
 - [x] Enhancement proposal submitted
-- [x] Central repository established
-- [x] Development branch created
-- [x] Team members identified
-- [ ] Individual repositories collected
-- [ ] Initial development tasks assigned
-- [ ] First Agile review conducted
+- [x] Central repository established (`ebenezerandualem4-byte/enhanced-FAMS-SE4th-group-12-2019`)
+- [x] `development` and `main` branches synchronized
+- [x] Team members identified and module tasks assigned via GitHub Issues:
+  - **Abenezer Andualem:** Attendance & QR Check-In (Teacher/Student/Class Rep), Offline Access & Cache, DBU UI/Theme & App Logo
+  - **Shambel Kibre:** File Uploading, Downloading & Course/Assignment Attachments (merged via PR #4)
+  - **Naomi Dereje:** Amharic Localization & Accessibility Scaling
+- [x] Core enhancement milestones implemented and verified on device
 
