@@ -37,17 +37,6 @@ class LoginViewModel(
         _uiState.value = _uiState.value.copy(password = value, errorMessage = null)
     }
 
-    fun loginAsDemoRole(role: UserRole) {
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
-            val demoUser = authRepository.signInDemoRole(role)
-            _uiState.value = _uiState.value.copy(
-                isLoading = false,
-                loginSuccess = demoUser.role
-            )
-        }
-    }
-
     fun onLoginClick() {
         val state = _uiState.value
         if (state.email.isBlank() || state.password.isBlank()) {

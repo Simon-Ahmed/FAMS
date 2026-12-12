@@ -59,70 +59,14 @@ class AuthRepository(
         }
     }
 
-    fun getMockUser(role: UserRole): User {
-        return when (role) {
-            UserRole.COORDINATOR -> User(
-                uid = "mock_coordinator_uid",
-                fullName = "Demo Coordinator",
-                email = "coordinator@fams.app",
-                phone = "+251911000001",
-                role = UserRole.COORDINATOR
-            )
-            UserRole.TEACHER -> User(
-                uid = "mock_teacher_uid",
-                fullName = "Demo Teacher (Dr. Abebe)",
-                email = "teacher@fams.app",
-                phone = "+251911000002",
-                role = UserRole.TEACHER,
-                teacherId = "TCH-101",
-                specialization = "Computer Science"
-            )
-            UserRole.STUDENT -> User(
-                uid = "mock_student_uid",
-                fullName = "Demo Student (Kebede)",
-                email = "student@fams.app",
-                phone = "+251911000003",
-                role = UserRole.STUDENT,
-                studentId = "ETS-1001",
-                sectionId = "Section-A"
-            )
-            UserRole.CLASS_REP -> User(
-                uid = "mock_class_rep_uid",
-                fullName = "Demo Class Rep (Tigist)",
-                email = "classrep@fams.app",
-                phone = "+251911000004",
-                role = UserRole.CLASS_REP,
-                studentId = "ETS-1002",
-                sectionId = "Section-A"
-            )
-        }
-    }
-
-    fun signInDemoRole(role: UserRole): User {
-        val mockUser = getMockUser(role)
-        OfflineSessionStore.saveUserAndCredential(mockUser, "demo1234")
-        return mockUser
-    }
-
     suspend fun signIn(email: String, password: String): Result<User> {
-        val lowerEmail = email.lowercase().trim()
-        val detectedRole = when {
-            "coordinator" in lowerEmail || "admin" in lowerEmail -> UserRole.COORDINATOR
-            "teacher" in lowerEmail -> UserRole.TEACHER
-            "classrep" in lowerEmail || "rep" in lowerEmail -> UserRole.CLASS_REP
-            "student" in lowerEmail -> UserRole.STUDENT
-            else -> null
-        }
-
         if (!NetworkMonitor.isOnline.value) {
             val offlineUser = OfflineSessionStore.verifyOfflineLogin(email, password)
             return if (offlineUser != null) {
                 Result.success(offlineUser)
-            } else if (detectedRole != null) {
-                Result.success(signInDemoRole(detectedRole))
             } else {
                 Result.failure(
-                    Exception("You are offline. Sign in online or select a quick demo role.")
+                    Exception("You are offline. Please check your internet connection to sign in.")
                 )
             }
         }
@@ -136,30 +80,18 @@ class AuthRepository(
                     Result.success(profile.user)
                 }
                 is ProfileLookupResult.MissingProfile -> {
-                    if (detectedRole != null) {
-                        Result.success(signInDemoRole(detectedRole))
-                    } else {
-                        Result.failure(Exception("User profile not found. Contact your coordinator."))
-                    }
+                    Result.failure(Exception("User profile not found. Contact your coordinator."))
                 }
                 is ProfileLookupResult.InvalidRole ->
                     Result.failure(Exception("Invalid user role configured. Contact your coordinator."))
                 is ProfileLookupResult.Error -> {
-                    if (detectedRole != null) {
-                        Result.success(signInDemoRole(detectedRole))
-                    } else {
-                        Result.failure(Exception(profile.message))
-                    }
+                    Result.failure(Exception(profile.message))
                 }
             }
         } catch (e: Exception) {
             val offlineUser = OfflineSessionStore.verifyOfflineLogin(email, password)
             if (offlineUser != null) {
                 Result.success(offlineUser)
-            } else if (detectedRole != null) {
-                Result.success(signInDemoRole(detectedRole))
-            } else if ("API key" in (e.message ?: "")) {
-                Result.success(signInDemoRole(UserRole.COORDINATOR))
             } else {
                 Result.failure(mapAuthException(e))
             }

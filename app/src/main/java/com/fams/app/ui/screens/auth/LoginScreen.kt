@@ -46,6 +46,14 @@ fun LoginScreen(
     val strings = LocalAppStrings.current
     var passwordVisible by remember { mutableStateOf(false) }
 
+    // Optimization: Use local state for text fields to prevent full-screen recomposition on every keystroke
+    var email by remember { mutableStateOf(uiState.email) }
+    var password by remember { mutableStateOf(uiState.password) }
+
+    // Sync local state if viewModel state changes externally (e.g. clear or reset)
+    LaunchedEffect(uiState.email) { if (uiState.email != email) email = uiState.email }
+    LaunchedEffect(uiState.password) { if (uiState.password != password) password = uiState.password }
+
     // Navigate when login succeeds
     LaunchedEffect(uiState.loginSuccess) {
         uiState.loginSuccess?.let { role ->
@@ -134,8 +142,11 @@ fun LoginScreen(
 
                     // Email field
                     OutlinedTextField(
-                        value = uiState.email,
-                        onValueChange = viewModel::onEmailChange,
+                        value = email,
+                        onValueChange = {
+                            email = it
+                            viewModel.onEmailChange(it)
+                        },
                         label = { Text(strings.email) },
                         leadingIcon = {
                             Icon(Icons.Default.Email, contentDescription = null)
@@ -154,8 +165,11 @@ fun LoginScreen(
 
                     // Password field
                     OutlinedTextField(
-                        value = uiState.password,
-                        onValueChange = viewModel::onPasswordChange,
+                        value = password,
+                        onValueChange = {
+                            password = it
+                            viewModel.onPasswordChange(it)
+                        },
                         label = { Text(strings.password) },
                         leadingIcon = {
                             Icon(Icons.Default.Lock, contentDescription = null)
