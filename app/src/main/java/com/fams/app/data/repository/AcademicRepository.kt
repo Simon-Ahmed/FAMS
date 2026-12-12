@@ -1,5 +1,9 @@
 package com.fams.app.data.repository
 
+import android.net.Uri
+import com.cloudinary.android.MediaManager
+import com.cloudinary.android.callback.ErrorInfo
+import com.cloudinary.android.callback.UploadCallback
 import com.fams.app.data.offline.NetworkMonitor
 import com.fams.app.di.FirebaseModule
 import com.fams.app.domain.model.*
@@ -11,10 +15,12 @@ import com.google.firebase.firestore.Source
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.*
+import kotlin.coroutines.resume
 
 class AcademicRepository(
     private val db: FirebaseFirestore = FirebaseModule.firestore
@@ -507,6 +513,42 @@ class AcademicRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
+    suspend fun uploadFile(uri: Uri, folder: String): Result<String> =
+        suspendCancellableCoroutine { continuation ->
+            val requestId = MediaManager.get().upload(uri)
+                .unsigned("fams_preset")
+                .option("resource_type", "raw")
+                .option("folder", folder)
+                .callback(object : UploadCallback {
+                    override fun onStart(requestId: String?) {}
+                    override fun onProgress(requestId: String?, bytes: Long, totalBytes: Long) {}
+                    override fun onSuccess(requestId: String?, resultData: Map<*, *>?) {
+                        val url = resultData?.get("secure_url") as? String
+                        if (url != null) {
+                            if (continuation.isActive) continuation.resume(Result.success(url))
+                        } else if (continuation.isActive) {
+                            continuation.resume(
+                                Result.failure(Exception("Upload succeeded but no file URL was returned."))
+                            )
+                        }
+                    }
+                    override fun onError(requestId: String?, error: ErrorInfo?) {
+                        if (continuation.isActive) {
+                            val message = error?.description
+                                ?.takeUnless { it.contains("Only upload_preset", ignoreCase = true) }
+                                ?: "Upload was rejected. Allow raw/PDF uploads in the unsigned Cloudinary preset."
+                            continuation.resume(Result.failure(Exception(message)))
+                        }
+                    }
+                    override fun onReschedule(requestId: String?, error: ErrorInfo?) {}
+                })
+                .dispatch()
+
+            continuation.invokeOnCancellation {
+                MediaManager.get().cancelRequest(requestId)
+            }
+        }
+
     suspend fun addMaterial(material: Material): Result<String> {
         return try {
             val ref = db.collection("materials").add(mapOf(
@@ -937,12 +979,68 @@ class AcademicRepository(
                     receiverId = doc.getString("receiverId") ?: "",
                     message = doc.getString("message") ?: "",
                     timestamp = doc.getLong("timestamp") ?: 0L,
-                    isRead = doc.getBoolean("isRead") ?: false)
+                    isRead = doc.getBoolean("isRead") ?: false,
+                    deliveryState = if (doc.getBoolean("isRead") == true)
+                        ChatDeliveryState.READ else ChatDeliveryState.SENT)
             }.sortedBy { it.timestamp })
         } catch (e: Exception) { Result.failure(e) }
     }
 
-    suspend fun sendMessage(threadId: String, message: ChatMessage, otherUserName: String): Result<Unit> {
+    fun observeMessages(threadId: String): Flow<List<ChatMessage>> = callbackFlow {
+        val listener = db.collection("chatThreads")
+            .document(threadId)
+            .collection("messages")
+            .orderBy("timestamp")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    close(error)
+                    return@addSnapshotListener
+                }
+                val messages = snapshot?.documents.orEmpty().map { doc ->
+                    val isRead = doc.getBoolean("isRead") ?: false
+                    ChatMessage(
+                        id = doc.id,
+                        senderId = doc.getString("senderId") ?: "",
+                        senderName = doc.getString("senderName") ?: "",
+                        receiverId = doc.getString("receiverId") ?: "",
+                        message = doc.getString("message") ?: "",
+                        timestamp = doc.getLong("timestamp") ?: 0L,
+                        isRead = isRead,
+                        deliveryState = if (isRead) ChatDeliveryState.READ else ChatDeliveryState.SENT
+                    )
+                }
+                trySend(messages)
+            }
+        awaitClose { listener.remove() }
+    }
+
+    suspend fun markMessagesRead(threadId: String, readerId: String): Result<Unit> {
+        return try {
+            val unread = db.collection("chatThreads")
+                .document(threadId)
+                .collection("messages")
+                .whereEqualTo("receiverId", readerId)
+                .getCacheAware()
+            val unreadDocuments = unread.documents.filter {
+                it.getBoolean("isRead") != true
+            }
+            if (unreadDocuments.isEmpty()) return Result.success(Unit)
+            val batch = db.batch()
+            unreadDocuments.forEach { document ->
+                batch.update(document.reference, "isRead", true)
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendMessage(
+        threadId: String,
+        message: ChatMessage,
+        otherUserName: String
+    ): Result<ChatMessage> {
         if (!NetworkMonitor.isOnline.value) {
             return Result.failure(Exception("Internet connection is required to send chat messages."))
         }
@@ -961,7 +1059,7 @@ class AcademicRepository(
                 ),
                 SetOptions.merge()
             ).await()
-            threadRef.collection("messages").add(
+            val messageRef = threadRef.collection("messages").add(
                 mapOf(
                     "senderId" to message.senderId,
                     "senderName" to message.senderName,
@@ -980,7 +1078,14 @@ class AcademicRepository(
                     referenceId = threadId
                 )
             )
-            Result.success(Unit)
+            Result.success(
+                message.copy(
+                    id = messageRef.id,
+                    timestamp = now,
+                    isRead = false,
+                    deliveryState = ChatDeliveryState.SENT
+                )
+            )
         } catch (e: Exception) { Result.failure(e) }
     }
 
