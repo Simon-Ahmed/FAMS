@@ -6,7 +6,6 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.firestoreSettings
 import com.google.firebase.firestore.persistentCacheSettings
 import com.google.firebase.functions.FirebaseFunctions
-import com.google.firebase.storage.FirebaseStorage
 
 /**
  * Manual service locator — no Hilt/Dagger needed.
@@ -51,7 +50,4 @@ object FirebaseModule {
         }
     }
 
-    val storage: FirebaseStorage by lazy {
-        FirebaseStorage.getInstance()
-    }
 }

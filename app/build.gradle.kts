@@ -83,7 +83,8 @@ dependencies {
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.functions)
-    implementation(libs.firebase.storage)
+    implementation(libs.firebase.appcheck)
+    debugImplementation(libs.firebase.appcheck.debug)
 
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)
@@ -99,6 +100,10 @@ dependencies {
 
     // Google Code Scanner for QR attendance
     implementation(libs.play.services.code.scanner)
+
+    // Cloudinary free-tier file storage
+    implementation(libs.cloudinary.android)
+    implementation(libs.fresco)
 
     debugImplementation(libs.androidx.ui.tooling)
 }
