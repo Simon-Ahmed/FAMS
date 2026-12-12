@@ -22,10 +22,14 @@ import com.fams.app.data.export.ReportExporter
 import com.fams.app.domain.analytics.AcademicAnalytics
 import com.fams.app.domain.analytics.AcademicStanding
 import com.fams.app.domain.model.*
-import com.fams.app.ui.components.AccessibilitySettingsCard
 import com.fams.app.ui.components.FamsStatCard
 import com.fams.app.ui.components.QrCheckInDialog
+import com.fams.app.ui.components.AttendanceOverviewCard
+import com.fams.app.ui.components.AttendanceHistory
+import com.fams.app.ui.components.PdfViewerDialog
 import com.fams.app.ui.i18n.LocalAppStrings
+import com.fams.app.ui.shared.courses.AcademicCoursesScreen
+import com.fams.app.ui.shared.schedule.AcademicScheduleScreen
 import com.fams.app.ui.util.FileHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -80,7 +84,6 @@ fun StudentHomeScreen(state: StudentUiState, viewModel: StudentViewModel) {
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
     }
-
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             Text("Hello, ${state.currentUser?.fullName?.split(" ")?.firstOrNull() ?: "Student"}!",
@@ -89,7 +92,6 @@ fun StudentHomeScreen(state: StudentUiState, viewModel: StudentViewModel) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FamsStatCard(Modifier.weight(1f), Icons.Default.Today, "Today's Classes",
@@ -336,100 +338,27 @@ fun StudentHomeScreen(state: StudentUiState, viewModel: StudentViewModel) {
 
 @Composable
 fun StudentScheduleScreen(state: StudentUiState) {
-    val days = listOf("Monday","Tuesday","Wednesday","Thursday","Friday")
-    var selectedDay by remember { mutableStateOf("Monday") }
-    val dayEntries = state.schedule.filter { it.day == selectedDay }.sortedBy { it.startTime }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(modifier = Modifier.horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            days.forEach { day ->
-                FilterChip(selected = selectedDay == day, onClick = { selectedDay = day },
-                    label = { Text(day.take(3)) })
-            }
-        }
-        if (dayEntries.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No classes on $selectedDay", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        } else {
-            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(dayEntries) { entry ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Row(modifier = Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Column(modifier = Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(entry.startTime, style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.primary)
-                                Text(entry.endTime, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(entry.subjectName, style = MaterialTheme.typography.titleMedium)
-                                Text(entry.teacherName, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    AssistChip(onClick = {}, label = { Text(entry.roomName) },
-                                        leadingIcon = { Icon(Icons.Default.Room, null, Modifier.size(14.dp)) })
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    AcademicScheduleScreen(
+        schedule = state.schedule,
+        todayClasses = state.todayClasses,
+        isLoading = state.isLoading
+    )
 }
 
 // ── Courses Screen ────────────────────────────────────────────────────────────
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StudentCoursesScreen(state: StudentUiState, viewModel: StudentViewModel) {
-    val subjects = state.schedule.map { it.subjectId to it.subjectName }.distinct()
-    var selectedSubject by remember { mutableStateOf<Pair<String,String>?>(null) }
-    var selectedTab by remember { mutableIntStateOf(0) }
-
-    if (selectedSubject == null) {
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { Text("My Courses", style = MaterialTheme.typography.titleMedium) }
-            items(subjects) { (id, name) ->
-                Card(modifier = Modifier.fillMaxWidth(), onClick = { selectedSubject = id to name }) {
-                    Row(modifier = Modifier.padding(16.dp).fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column {
-                            Text(name, style = MaterialTheme.typography.titleMedium)
-                            val teacher = state.schedule.find { it.subjectId == id }?.teacherName ?: ""
-                            if (teacher.isNotBlank())
-                                Text(teacher, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Icon(Icons.Default.ChevronRight, null)
-                    }
-                }
-            }
-        }
-    } else {
-        val (subId, subName) = selectedSubject!!
-        Column(modifier = Modifier.fillMaxSize()) {
-            Row(verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                IconButton(onClick = { selectedSubject = null }) { Icon(Icons.Default.ArrowBack, null) }
-                Text(subName, style = MaterialTheme.typography.titleLarge)
-            }
-            ScrollableTabRow(selectedTabIndex = selectedTab) {
-                listOf("Materials","Assignments","Quizzes","Grades","Attendance").forEachIndexed { i, t ->
-                    Tab(selected = selectedTab == i, onClick = { selectedTab = i }, text = { Text(t) })
-                }
-            }
-            when (selectedTab) {
-                0 -> StudentMaterialsTab(state, subId)
-                1 -> StudentAssignmentsTab(state, viewModel, subId)
-                2 -> StudentQuizzesTab(state, viewModel, subId)
-                3 -> StudentGradesTab(state, subId)
-                4 -> StudentAttendanceTab(state, viewModel, subId)
-            }
+    AcademicCoursesScreen(
+        schedule = state.schedule,
+        tabLabels = listOf("Materials", "Assignments", "Quizzes", "Grades", "Attendance")
+    ) { course, selectedTab ->
+        when (selectedTab) {
+            0 -> StudentMaterialsTab(state, course.id)
+            1 -> StudentAssignmentsTab(state, viewModel, course.id)
+            2 -> StudentQuizzesTab(state, viewModel, course.id)
+            3 -> StudentGradesTab(state, course.id)
+            4 -> StudentAttendanceTab(state, viewModel, course.id)
         }
     }
 }
@@ -438,6 +367,7 @@ fun StudentCoursesScreen(state: StudentUiState, viewModel: StudentViewModel) {
 fun StudentMaterialsTab(state: StudentUiState, subjectId: String) {
     val context = LocalContext.current
     val mats = state.materials.filter { it.subjectId == subjectId }
+    var pdfAttachment by remember { mutableStateOf<Pair<String, String>?>(null) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Text("Materials (${mats.size})", style = MaterialTheme.typography.titleMedium) }
         if (mats.isEmpty()) item { Text("No materials uploaded yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -475,7 +405,15 @@ fun StudentMaterialsTab(state: StudentUiState, subjectId: String) {
 
                     if (mat.fileUrl.isNotBlank()) {
                         OutlinedButton(
-                            onClick = { FileHelper.openFileOrUrl(context, mat.fileUrl, mat.attachmentType) },
+                            onClick = {
+                                if (mat.fileName.endsWith(".pdf", ignoreCase = true) ||
+                                    mat.fileUrl.endsWith(".pdf", ignoreCase = true)
+                                ) {
+                                    pdfAttachment = mat.fileUrl to mat.fileName
+                                } else {
+                                    FileHelper.openFileOrUrl(context, mat.fileUrl, mat.attachmentType)
+                                }
+                            },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Icon(
@@ -486,6 +424,14 @@ fun StudentMaterialsTab(state: StudentUiState, subjectId: String) {
                             Spacer(Modifier.width(4.dp))
                             Text("Download / Open", style = MaterialTheme.typography.labelSmall)
                         }
+                    }
+
+                    pdfAttachment?.let { (url, name) ->
+                        PdfViewerDialog(
+                            url = url,
+                            fileName = name,
+                            onDismiss = { pdfAttachment = null }
+                        )
                     }
                 }
             }
@@ -552,6 +498,13 @@ fun StudentAssignmentsTab(state: StudentUiState, viewModel: StudentViewModel, su
     }
 
     showSubmitDialog?.let { a ->
+        // Auto-dismiss dialog when upload succeeds
+        LaunchedEffect(state.successMessage) {
+            if (state.successMessage == "Assignment submitted successfully") {
+                showSubmitDialog = null
+            }
+        }
+
         var text by remember { mutableStateOf("") }
         var attachmentType by remember { mutableStateOf("url") } // "url" or "local"
         var webUrl by remember { mutableStateOf("") }
@@ -649,6 +602,12 @@ fun StudentAssignmentsTab(state: StudentUiState, viewModel: StudentViewModel, su
                         }
                     }
 
+                    if (state.isLoading) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    }
+
                     if (errorMessage != null) {
                         Text(
                             text = errorMessage!!,
@@ -660,6 +619,7 @@ fun StudentAssignmentsTab(state: StudentUiState, viewModel: StudentViewModel, su
             },
             confirmButton = {
                 Button(
+                    enabled = !state.isLoading,
                     onClick = {
                         val fileUrl: String
                         val fileName: String
@@ -681,7 +641,6 @@ fun StudentAssignmentsTab(state: StudentUiState, viewModel: StudentViewModel, su
                         }
 
                         viewModel.submitAssignment(a.id, text, fileUrl, fileName, attachmentType)
-                        showSubmitDialog = null
                     }
                 ) {
                     Text("Submit")
@@ -749,55 +708,20 @@ fun StudentGradesTab(state: StudentUiState, subjectId: String) {
 @Composable
 fun StudentAttendanceTab(state: StudentUiState, viewModel: StudentViewModel, subjectId: String) {
     val records = state.attendanceRecords.filter { it.subjectId == subjectId }
-    val present = records.count { it.status == AttendanceStatus.PRESENT }
-    val rate = if (records.isEmpty()) 0f else present.toFloat() / records.size * 100f
     var showQrDialog by remember { mutableStateOf(false) }
 
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Attendance Rate", style = MaterialTheme.typography.titleMedium)
-                        OutlinedButton(onClick = { showQrDialog = true }) {
-                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("QR Check-In")
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("${rate.toInt()}%", style = MaterialTheme.typography.headlineMedium,
-                            color = when { rate >= 80 -> MaterialTheme.colorScheme.primary
-                                rate >= 60 -> androidx.compose.ui.graphics.Color(0xFFFFA000)
-                                else -> MaterialTheme.colorScheme.error })
-                        Text("$present / ${records.size} classes",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(progress = { (rate / 100f).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth())
-                }
-            }
+            AttendanceOverviewCard(
+                records = records,
+                onCheckIn = { showQrDialog = true }
+            )
         }
-        items(records.sortedByDescending { it.date }) { record ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.padding(12.dp).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(record.date, style = MaterialTheme.typography.bodyMedium)
-                    val (color, label) = when (record.status) {
-                        AttendanceStatus.PRESENT -> MaterialTheme.colorScheme.primary to "Present"
-                        AttendanceStatus.ABSENT -> MaterialTheme.colorScheme.error to "Absent"
-                        AttendanceStatus.LATE -> androidx.compose.ui.graphics.Color(0xFFFFA000) to "Late"
-                    }
-                    Text(label, style = MaterialTheme.typography.labelMedium, color = color)
-                }
-            }
+        item {
+            AttendanceHistory(records = records)
         }
     }
 
@@ -846,101 +770,6 @@ fun StudentNotificationsScreen(state: StudentUiState, viewModel: StudentViewMode
                     }
                 }
             }
-        }
-    }
-}
-
-// ── Profile Screen ────────────────────────────────────────────────────────────
-
-@Composable
-fun StudentProfileScreen(state: StudentUiState, onSignOut: () -> Unit,
-    onThemeToggle: () -> Unit, isDarkTheme: Boolean) {
-    val user = state.currentUser
-    val gpa = if (state.grades.isEmpty()) 0.0 else state.grades.map { it.value }.average()
-    val attendanceRate = if (state.attendanceRecords.isEmpty()) 0f
-        else state.attendanceRecords.count { it.status == AttendanceStatus.PRESENT }.toFloat() /
-             state.attendanceRecords.size * 100f
-
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.AccountCircle, null,
-                    modifier = Modifier.size(80.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.height(8.dp))
-                Text(user?.fullName ?: "Student", style = MaterialTheme.typography.headlineSmall)
-                Text("Student", style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Profile Information", style = MaterialTheme.typography.titleMedium)
-                    HorizontalDivider()
-                    ProfileInfoRow(Icons.Default.Email, "Email", user?.email ?: "")
-                    ProfileInfoRow(Icons.Default.Phone, "Phone", user?.phone.takeIf { !it.isNullOrBlank() } ?: "Not set")
-                    ProfileInfoRow(Icons.Default.Badge, "Student ID", user?.studentId.takeIf { !it.isNullOrBlank() } ?: "Not set")
-                    ProfileInfoRow(Icons.Default.Group, "Section",
-                        state.schedule.firstOrNull()?.sectionName ?: user?.sectionId ?: "Not assigned")
-                }
-            }
-        }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Academic Summary", style = MaterialTheme.typography.titleMedium)
-                    HorizontalDivider()
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            val profileGpa = if (state.grades.isEmpty()) null else AcademicAnalytics.calculateGpa(state.grades)
-                            Text(profileGpa?.let { String.format("%.2f", it) } ?: "--",
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.primary)
-                            Text("GPA (4.0)", style = MaterialTheme.typography.labelSmall)
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("${attendanceRate.toInt()}%", style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.primary)
-                            Text("Attendance", style = MaterialTheme.typography.labelSmall)
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(state.grades.size.toString(), style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.primary)
-                            Text("Grades", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-            }
-        }
-        item {
-            val strings = LocalAppStrings.current
-            Card(modifier = Modifier.fillMaxWidth()) {
-                ListItem(headlineContent = { Text(strings.darkMode) },
-                    leadingContent = { Icon(if (isDarkTheme) Icons.Default.DarkMode else Icons.Default.LightMode, null) },
-                    trailingContent = { Switch(checked = isDarkTheme, onCheckedChange = { onThemeToggle() }) })
-            }
-        }
-        item { AccessibilitySettingsCard() }
-        item {
-            val strings = LocalAppStrings.current
-            Button(onClick = onSignOut, modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
-                Icon(Icons.Default.Logout, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(strings.signOut)
-            }
-        }
-    }
-}
-
-@Composable
-fun ProfileInfoRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(icon, null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-        Column {
-            Text(label, style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

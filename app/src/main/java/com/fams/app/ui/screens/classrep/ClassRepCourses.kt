@@ -18,58 +18,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.fams.app.domain.model.*
+import com.fams.app.ui.components.AttendanceHistory
+import com.fams.app.ui.components.AttendanceOverviewCard
+import com.fams.app.ui.components.PdfViewerDialog
 import com.fams.app.ui.components.QrCheckInDialog
+import com.fams.app.ui.shared.courses.AcademicCoursesScreen
 import com.fams.app.ui.util.FileHelper
 import java.text.SimpleDateFormat
 import java.util.*
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ClassRepCoursesScreen(state: ClassRepUiState, viewModel: ClassRepViewModel) {
-    val subjects = state.schedule.map { it.subjectId to it.subjectName }.distinct()
-    var selectedSubject by remember { mutableStateOf<Pair<String,String>?>(null) }
-    var selectedTab by remember { mutableIntStateOf(0) }
-
-    if (selectedSubject == null) {
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { Text("My Courses", style = MaterialTheme.typography.titleMedium) }
-            items(subjects) { (id, name) ->
-                Card(modifier = Modifier.fillMaxWidth(), onClick = { selectedSubject = id to name }) {
-                    Row(modifier = Modifier.padding(16.dp).fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column {
-                            Text(name, style = MaterialTheme.typography.titleMedium)
-                            val teacher = state.schedule.find { it.subjectId == id }?.teacherName ?: ""
-                            if (teacher.isNotBlank())
-                                Text(teacher, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Icon(Icons.Default.ChevronRight, null)
-                    }
-                }
-            }
-        }
-    } else {
-        val (subId, subName) = selectedSubject!!
-        Column(modifier = Modifier.fillMaxSize()) {
-            Row(verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                IconButton(onClick = { selectedSubject = null }) { Icon(Icons.Default.ArrowBack, null) }
-                Text(subName, style = MaterialTheme.typography.titleLarge)
-            }
-            ScrollableTabRow(selectedTabIndex = selectedTab) {
-                listOf("Materials","Assignments","Quizzes","Grades","Attendance").forEachIndexed { i, t ->
-                    Tab(selected = selectedTab == i, onClick = { selectedTab = i }, text = { Text(t) })
-                }
-            }
-            when (selectedTab) {
-                0 -> ClassRepMaterialsTab(state, subId)
-                1 -> ClassRepAssignmentsTab(state, viewModel, subId)
-                2 -> ClassRepQuizzesTab(state, viewModel, subId)
-                3 -> ClassRepGradesTab(state, subId)
-                4 -> ClassRepAttendanceTab(state, viewModel, subId)
-            }
+    AcademicCoursesScreen(
+        schedule = state.schedule,
+        tabLabels = listOf("Materials", "Assignments", "Quizzes", "Grades", "Attendance")
+    ) { course, selectedTab ->
+        when (selectedTab) {
+            0 -> ClassRepMaterialsTab(state, course.id)
+            1 -> ClassRepAssignmentsTab(state, viewModel, course.id)
+            2 -> ClassRepQuizzesTab(state, viewModel, course.id)
+            3 -> ClassRepGradesTab(state, course.id)
+            4 -> ClassRepAttendanceTab(state, viewModel, course.id)
         }
     }
 }
@@ -78,6 +47,7 @@ fun ClassRepCoursesScreen(state: ClassRepUiState, viewModel: ClassRepViewModel) 
 fun ClassRepMaterialsTab(state: ClassRepUiState, subjectId: String) {
     val context = LocalContext.current
     val mats = state.materials.filter { it.subjectId == subjectId }
+    var pdfAttachment by remember { mutableStateOf<Pair<String, String>?>(null) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Text("Materials (${mats.size})", style = MaterialTheme.typography.titleMedium) }
         if (mats.isEmpty()) item { Text("No materials uploaded yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -115,7 +85,15 @@ fun ClassRepMaterialsTab(state: ClassRepUiState, subjectId: String) {
 
                     if (mat.fileUrl.isNotBlank()) {
                         OutlinedButton(
-                            onClick = { FileHelper.openFileOrUrl(context, mat.fileUrl, mat.attachmentType) },
+                            onClick = {
+                                if (mat.fileName.endsWith(".pdf", ignoreCase = true) ||
+                                    mat.fileUrl.endsWith(".pdf", ignoreCase = true)
+                                ) {
+                                    pdfAttachment = mat.fileUrl to mat.fileName
+                                } else {
+                                    FileHelper.openFileOrUrl(context, mat.fileUrl, mat.attachmentType)
+                                }
+                            },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Icon(
@@ -126,6 +104,14 @@ fun ClassRepMaterialsTab(state: ClassRepUiState, subjectId: String) {
                             Spacer(Modifier.width(4.dp))
                             Text("Download / Open", style = MaterialTheme.typography.labelSmall)
                         }
+                    }
+
+                    pdfAttachment?.let { (url, name) ->
+                        PdfViewerDialog(
+                            url = url,
+                            fileName = name,
+                            onDismiss = { pdfAttachment = null }
+                        )
                     }
                 }
             }
@@ -388,55 +374,20 @@ fun ClassRepGradesTab(state: ClassRepUiState, subjectId: String) {
 @Composable
 fun ClassRepAttendanceTab(state: ClassRepUiState, viewModel: ClassRepViewModel, subjectId: String) {
     val records = state.attendanceRecords.filter { it.subjectId == subjectId }
-    val present = records.count { it.status == AttendanceStatus.PRESENT }
-    val rate = if (records.isEmpty()) 0f else present.toFloat() / records.size * 100f
     var showQrDialog by remember { mutableStateOf(false) }
 
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Attendance Rate", style = MaterialTheme.typography.titleMedium)
-                        OutlinedButton(onClick = { showQrDialog = true }) {
-                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("QR Check-In")
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("${rate.toInt()}%", style = MaterialTheme.typography.headlineMedium,
-                            color = when { rate >= 80 -> MaterialTheme.colorScheme.primary
-                                rate >= 60 -> androidx.compose.ui.graphics.Color(0xFFFFA000)
-                                else -> MaterialTheme.colorScheme.error })
-                        Text("$present / ${records.size} classes",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(progress = { (rate / 100f).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth())
-                }
-            }
+            AttendanceOverviewCard(
+                records = records,
+                onCheckIn = { showQrDialog = true }
+            )
         }
-        items(records.sortedByDescending { it.date }) { record ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.padding(12.dp).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(record.date, style = MaterialTheme.typography.bodyMedium)
-                    val (color, label) = when (record.status) {
-                        AttendanceStatus.PRESENT -> MaterialTheme.colorScheme.primary to "Present"
-                        AttendanceStatus.ABSENT -> MaterialTheme.colorScheme.error to "Absent"
-                        AttendanceStatus.LATE -> androidx.compose.ui.graphics.Color(0xFFFFA000) to "Late"
-                    }
-                    Text(label, style = MaterialTheme.typography.labelMedium, color = color)
-                }
-            }
+        item {
+            AttendanceHistory(records = records)
         }
     }
 
