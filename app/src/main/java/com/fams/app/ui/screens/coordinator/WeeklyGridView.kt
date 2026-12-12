@@ -1,21 +1,20 @@
 package com.fams.app.ui.screens.coordinator
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fams.app.domain.model.ScheduleEntry
 
 @Composable
@@ -24,144 +23,83 @@ fun WeeklyGridView(
     modifier: Modifier = Modifier
 ) {
     val days = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")
+    val sections = remember(entries) {
+        entries.map { it.sectionName }.distinct().sorted()
+    }
+    var selectedSection by remember(entries) { mutableStateOf("All") }
+    var selectedDay by remember(entries) { mutableStateOf(days.first()) }
 
-    // Collect all unique time slots sorted
-    val timeSlots = entries
-        .map { it.startTime to it.endTime }
-        .distinct()
-        .sortedBy { it.first }
+    val filteredEntries = remember(entries, selectedSection, selectedDay) {
+        entries
+            .filter {
+                (selectedSection == "All" || it.sectionName == selectedSection) &&
+                    it.day.equals(selectedDay, ignoreCase = true)
+            }
+            .sortedBy { it.startTime }
+    }
 
-    if (timeSlots.isEmpty()) {
-        Box(modifier = modifier.fillMaxWidth().padding(32.dp),
-            contentAlignment = Alignment.Center) {
-            Text("No schedule entries to display",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    if (entries.isEmpty()) {
+        SchedulePreviewEmptyState()
         return
     }
 
-    // Build lookup: day+time -> list of entries
-    val entryMap = entries.groupBy { it.day to it.startTime }
-
-    val horizontalScroll = rememberScrollState()
-
-    val cellWidth = 140.dp
-    val timeColWidth = 72.dp
-    val cellHeight = 80.dp
-    val headerHeight = 40.dp
-
-    Column(modifier = modifier) {
-        // Section filter chips
-        val sections = entries.map { it.sectionName }.distinct().sorted()
-        var selectedSection by remember { mutableStateOf("All") }
-
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         if (sections.size > 1) {
             Row(
                 modifier = Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
+                ScheduleFilterChip(
+                    label = "All sections",
                     selected = selectedSection == "All",
-                    onClick = { selectedSection = "All" },
-                    label = { Text("All") }
+                    onClick = { selectedSection = "All" }
                 )
                 sections.forEach { section ->
-                    FilterChip(
+                    ScheduleFilterChip(
+                        label = section,
                         selected = selectedSection == section,
-                        onClick = { selectedSection = section },
-                        label = { Text(section) }
+                        onClick = { selectedSection = section }
                     )
                 }
             }
         }
 
-        val filteredEntries = if (selectedSection == "All") entries
-            else entries.filter { it.sectionName == selectedSection }
-        val filteredMap = filteredEntries.groupBy { it.day to it.startTime }
-
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(horizontalScroll)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column {
-                // Header row — day names
-                Row {
-                    // Empty corner cell
-                    Box(
-                        modifier = Modifier
-                            .width(timeColWidth)
-                            .height(headerHeight)
-                            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                    )
-                    days.forEach { day ->
-                        Box(
-                            modifier = Modifier
-                                .width(cellWidth)
-                                .height(headerHeight)
-                                .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-                                .background(MaterialTheme.colorScheme.primary),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = day.take(3),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                        }
-                    }
+            days.forEach { day ->
+                val count = entries.count {
+                    (selectedSection == "All" || it.sectionName == selectedSection) &&
+                        it.day.equals(day, ignoreCase = true)
                 }
+                ScheduleFilterChip(
+                    label = "${day.take(3)} · $count",
+                    selected = selectedDay == day,
+                    onClick = { selectedDay = day }
+                )
+            }
+        }
 
-                // Time slot rows
-                timeSlots.forEach { (start, end) ->
-                    Row {
-                        // Time label
-                        Box(
-                            modifier = Modifier
-                                .width(timeColWidth)
-                                .height(cellHeight)
-                                .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(start, style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(end, style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-
-                        // Day cells
-                        days.forEach { day ->
-                            val cellEntries = filteredMap[day to start] ?: emptyList()
-                            Box(
-                                modifier = Modifier
-                                    .width(cellWidth)
-                                    .height(cellHeight)
-                                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .padding(2.dp)
-                            ) {
-                                if (cellEntries.isEmpty()) {
-                                    // Empty cell
-                                } else if (cellEntries.size == 1) {
-                                    GridCell(entry = cellEntries[0])
-                                } else {
-                                    // Multiple sections in same slot
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        cellEntries.take(3).forEach { entry ->
-                                            GridCell(entry = entry, compact = true)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+        if (filteredEntries.isEmpty()) {
+            SchedulePreviewEmptyState(
+                title = "No classes on $selectedDay",
+                message = "Try another day or section."
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(filteredEntries, key = { it.id.ifBlank { "${it.day}_${it.startTime}_${it.subjectId}_${it.sectionId}" } }) { entry ->
+                    SchedulePreviewCard(entry)
                 }
             }
         }
@@ -169,51 +107,138 @@ fun WeeklyGridView(
 }
 
 @Composable
-private fun GridCell(entry: ScheduleEntry, compact: Boolean = false) {
-    val bgColor = MaterialTheme.colorScheme.primaryContainer
-    val textColor = MaterialTheme.colorScheme.onPrimaryContainer
+private fun ScheduleFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        shape = RoundedCornerShape(12.dp),
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+        )
+    )
+}
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(4.dp))
-            .background(bgColor)
-            .padding(horizontal = 4.dp, vertical = 2.dp)
+@Composable
+private fun SchedulePreviewCard(entry: ScheduleEntry) {
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp)
     ) {
-        Column {
-            Text(
-                text = entry.subjectName,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = if (compact) 9.sp else 11.sp
-                ),
-                color = textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (!compact) {
-                Text(
-                    text = entry.teacherName,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = textColor.copy(alpha = 0.8f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${entry.sectionName} • ${entry.roomName}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = textColor.copy(alpha = 0.7f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            } else {
-                Text(
-                    text = entry.sectionName,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = textColor.copy(alpha = 0.8f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        entry.startTime,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        entry.endTime,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    entry.subjectName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    entry.teacherName.ifBlank { "Teacher not assigned" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SchedulePreviewDetail(Icons.Default.Groups, entry.sectionName)
+                    SchedulePreviewDetail(Icons.Default.Room, entry.roomName)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SchedulePreviewDetail(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    value: String
+) {
+    if (value.isBlank()) return
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            modifier = Modifier.size(14.dp),
+            tint = MaterialTheme.colorScheme.primary
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun SchedulePreviewEmptyState(
+    title: String = "No schedule to preview",
+    message: String = "Generate a timetable to review it here."
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                Icons.Default.CalendarMonth,
+                contentDescription = null,
+                modifier = Modifier.size(40.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
