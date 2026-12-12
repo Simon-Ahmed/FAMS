@@ -12,10 +12,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fams.app.domain.model.Announcement
 import com.fams.app.domain.model.AnnouncementReply
+import com.fams.app.domain.analytics.AcademicAnalytics
 import com.fams.app.ui.components.NotificationsSheet
 import com.fams.app.ui.i18n.LocalAppStrings
 import com.fams.app.ui.screens.shared.AnnouncementsScreen
 import com.fams.app.ui.screens.student.QuizTakingScreen
+import com.fams.app.ui.shared.profile.AcademicProfileScreen
+import com.fams.app.ui.shared.profile.AcademicProfileStat
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -123,7 +126,35 @@ fun ClassRepDashboard(
     ) { padding ->
         Box(modifier = Modifier.padding(padding)) {
             if (showProfile) {
-                ClassRepProfileScreen(state, onSignOut, onThemeToggle, isDarkTheme)
+                val attendanceRate = AcademicAnalytics.calculateAttendanceRate(state.attendanceRecords)
+                val gpa = if (state.grades.isEmpty()) "--" else
+                    String.format("%.2f", AcademicAnalytics.calculateGpa(state.grades))
+                AcademicProfileScreen(
+                    user = state.currentUser,
+                    roleTitle = "Class Representative",
+                    sectionName = state.schedule.firstOrNull()?.sectionName
+                        ?: state.currentUser?.sectionId.orEmpty(),
+                    stats = listOf(
+                        AcademicProfileStat(Icons.Default.Grade, gpa, "GPA"),
+                        AcademicProfileStat(
+                            Icons.Default.FactCheck,
+                            "${attendanceRate.toInt()}%",
+                            "Attendance"
+                        ),
+                        AcademicProfileStat(
+                            Icons.Default.MenuBook,
+                            state.schedule.size.toString(),
+                            "Classes/week"
+                        )
+                    ),
+                    isSaving = state.isProfileSaving,
+                    onUpdateProfile = viewModel::updateProfile,
+                    onSignOut = onSignOut,
+                    onThemeToggle = onThemeToggle,
+                    isDarkTheme = isDarkTheme,
+                    successMessage = state.successMessage,
+                    errorMessage = state.errorMessage
+                )
             } else {
                 saveableStateHolder.SaveableStateProvider(selectedTab) {
                     when (selectedTab) {

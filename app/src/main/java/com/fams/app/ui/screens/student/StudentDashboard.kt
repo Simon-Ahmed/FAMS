@@ -13,10 +13,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.fams.app.domain.analytics.AcademicAnalytics
 import com.fams.app.ui.components.NotificationsSheet
 import com.fams.app.ui.i18n.LocalAppStrings
 import com.fams.app.ui.screens.shared.AnnouncementsScreen
-import com.fams.app.ui.shared.profile.ProfileScreen
+import com.fams.app.ui.shared.profile.AcademicProfileScreen
+import com.fams.app.ui.shared.profile.AcademicProfileStat
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -119,9 +121,34 @@ fun StudentDashboard(
     ) { padding ->
         Box(modifier = Modifier.padding(padding)) {
             if (showProfile) {
-                ProfileScreen(
+                val attendanceRate = AcademicAnalytics.calculateAttendanceRate(state.attendanceRecords)
+                val gpa = if (state.grades.isEmpty()) "--" else
+                    String.format("%.2f", AcademicAnalytics.calculateGpa(state.grades))
+                AcademicProfileScreen(
+                    user = state.currentUser,
+                    roleTitle = "Student",
+                    sectionName = state.schedule.firstOrNull()?.sectionName
+                        ?: state.currentUser?.sectionId.orEmpty(),
+                    stats = listOf(
+                        AcademicProfileStat(Icons.Default.Grade, gpa, "GPA"),
+                        AcademicProfileStat(
+                            Icons.Default.FactCheck,
+                            "${attendanceRate.toInt()}%",
+                            "Attendance"
+                        ),
+                        AcademicProfileStat(
+                            Icons.Default.Assessment,
+                            state.grades.size.toString(),
+                            "Grades"
+                        )
+                    ),
+                    isSaving = state.isProfileSaving,
+                    onUpdateProfile = viewModel::updateProfile,
                     onSignOut = onSignOut,
-                    onChangePassword = { }
+                    onThemeToggle = onThemeToggle,
+                    isDarkTheme = isDarkTheme,
+                    successMessage = state.successMessage,
+                    errorMessage = state.errorMessage
                 )
             } else {
                 saveableStateHolder.SaveableStateProvider(selectedTab) {

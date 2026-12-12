@@ -1,14 +1,17 @@
 package com.fams.app.ui.screens.student
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.fams.app.data.offline.NetworkMonitor
+import com.fams.app.data.offline.OfflineSessionStore
 import com.fams.app.data.repository.AcademicRepository
 import com.fams.app.data.repository.NotesRepository
 import com.fams.app.data.repository.TodoRepository
 import com.fams.app.data.repository.UniversityInfoRepository
 import com.fams.app.data.repository.AuthRepository
+import com.fams.app.di.FirebaseModule
 import com.fams.app.domain.analytics.AcademicAnalytics
 import com.fams.app.domain.model.*
 import com.fams.app.domain.model.ChatMessage
@@ -17,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -42,6 +46,7 @@ data class StudentUiState(
     val activeQuiz: Quiz? = null,
     val quizSessions: List<QuizSession> = emptyList(),
     val isLoading: Boolean = false,
+    val isProfileSaving: Boolean = false,
     val errorMessage: String? = null,
     val successMessage: String? = null
 )
@@ -57,6 +62,7 @@ class StudentViewModel(
 
     private val _state = MutableStateFlow(StudentUiState())
     val state: StateFlow<StudentUiState> = _state.asStateFlow()
+    private var messageObserverJob: kotlinx.coroutines.Job? = null
 
     private val dayFormat = SimpleDateFormat("EEEE", Locale.getDefault())
     private fun todayName() = dayFormat.format(Date())
@@ -208,27 +214,49 @@ class StudentViewModel(
         viewModelScope.launch {
             val user = _state.value.currentUser ?: return@launch
             val threadId = repo.chatThreadId(user.uid, receiverId)
-            val msg = ChatMessage(senderId = user.uid, senderName = user.fullName,
-                receiverId = receiverId, message = message)
-            repo.sendMessage(threadId, msg, receiverName).fold(
-                onSuccess = {
-                    val msgs = repo.getMessages(threadId).getOrElse { emptyList() }
+            val localId = "local_${System.nanoTime()}"
+            val optimisticMessage = ChatMessage(
+                id = localId,
+                senderId = user.uid,
+                senderName = user.fullName,
+                receiverId = receiverId,
+                message = message,
+                timestamp = System.currentTimeMillis(),
+                deliveryState = ChatDeliveryState.SENDING
+            )
+            _state.value = _state.value.copy(messages = _state.value.messages + optimisticMessage)
+            repo.sendMessage(threadId, optimisticMessage, receiverName).fold(
+                onSuccess = { sentMessage ->
+                    val msgs = _state.value.messages.map {
+                        if (it.id == localId) sentMessage else it
+                    }
                     val threads = repo.getChatThreads(user.uid).getOrElse { _state.value.chatThreads }
                     _state.value = _state.value.copy(messages = msgs, chatThreads = threads)
                 },
                 onFailure = { e ->
-                    _state.value = _state.value.copy(errorMessage = e.message ?: "Failed to send message")
+                    val msgs = _state.value.messages.map {
+                        if (it.id == localId) it.copy(deliveryState = ChatDeliveryState.FAILED) else it
+                    }
+                    _state.value = _state.value.copy(
+                        messages = msgs,
+                        errorMessage = e.message ?: "Failed to send message"
+                    )
                 }
             )
         }
     }
 
     fun loadMessages(otherUserId: String) {
+        messageObserverJob?.cancel()
         viewModelScope.launch {
             val user = _state.value.currentUser ?: return@launch
             val threadId = repo.chatThreadId(user.uid, otherUserId)
-            val msgs = repo.getMessages(threadId).getOrElse { emptyList() }
-            _state.value = _state.value.copy(messages = msgs)
+            repo.markMessagesRead(threadId, user.uid)
+            messageObserverJob = viewModelScope.launch {
+                repo.observeMessages(threadId).collect { messages ->
+                    _state.value = _state.value.copy(messages = messages)
+                }
+            }
         }
     }
 
@@ -278,21 +306,50 @@ class StudentViewModel(
     ) {
         viewModelScope.launch {
             val user = _state.value.currentUser ?: return@launch
+            _state.value = _state.value.copy(isLoading = true)
+
+            var finalFileUrl = fileUrl
+            var finalAttachmentType = attachmentType
+
+            if (attachmentType == "local" && fileUrl.startsWith("content://")) {
+                repo.uploadFile(Uri.parse(fileUrl), "submissions").fold(
+                    onSuccess = { remoteUrl ->
+                        finalFileUrl = remoteUrl
+                        finalAttachmentType = "url"
+                    },
+                    onFailure = {
+                        _state.value = _state.value.copy(
+                            isLoading = false,
+                            errorMessage = "File upload failed: ${it.message}"
+                        )
+                        return@launch
+                    }
+                )
+            }
+
             val sub = Submission(
                 assignmentId = assignmentId,
                 studentId = user.uid,
                 studentName = user.fullName,
                 textResponse = textResponse,
-                fileUrl = fileUrl,
+                fileUrl = finalFileUrl,
                 fileName = fileName,
-                attachmentType = attachmentType
+                attachmentType = finalAttachmentType
             )
             repo.submitAssignment(sub).fold(
                 onSuccess = {
                     loadAll(user)
-                    _state.value = _state.value.copy(successMessage = "Assignment submitted successfully")
+                    _state.value = _state.value.copy(
+                        isLoading = false,
+                        successMessage = "Assignment submitted successfully"
+                    )
                 },
-                onFailure = { _state.value = _state.value.copy(errorMessage = it.message) }
+                onFailure = {
+                    _state.value = _state.value.copy(
+                        isLoading = false,
+                        errorMessage = it.message
+                    )
+                }
             )
         }
     }
@@ -373,6 +430,51 @@ class StudentViewModel(
 
     fun clearMessages() {
         _state.value = _state.value.copy(errorMessage = null, successMessage = null)
+    }
+
+    fun updateProfile(fullName: String, phone: String) {
+        val currentUser = _state.value.currentUser ?: return
+        val trimmedName = fullName.trim()
+        if (trimmedName.isBlank()) {
+            _state.value = _state.value.copy(errorMessage = "Full name cannot be blank.")
+            return
+        }
+
+        viewModelScope.launch {
+            _state.value = _state.value.copy(
+                isProfileSaving = true,
+                errorMessage = null,
+                successMessage = null
+            )
+            val updatedUser = currentUser.copy(
+                fullName = trimmedName,
+                phone = phone.trim()
+            )
+
+            try {
+                if (NetworkMonitor.isOnline.value) {
+                    FirebaseModule.firestore.collection("users").document(currentUser.uid)
+                        .update(
+                            mapOf(
+                                "fullName" to updatedUser.fullName,
+                                "phone" to updatedUser.phone
+                            )
+                        )
+                        .await()
+                }
+                OfflineSessionStore.saveProfileOnly(updatedUser)
+                _state.value = _state.value.copy(
+                    currentUser = updatedUser,
+                    isProfileSaving = false,
+                    successMessage = "Profile updated successfully."
+                )
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(
+                    isProfileSaving = false,
+                    errorMessage = e.message ?: "Failed to update profile."
+                )
+            }
+        }
     }
 
     companion object {

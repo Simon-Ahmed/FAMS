@@ -50,7 +50,8 @@ fun TeacherDashboard(
         strings.home to Icons.Default.Home,
         strings.schedule to Icons.Default.CalendarMonth,
         strings.classes to Icons.Default.School,
-        strings.notifications to Icons.Default.Campaign,
+        "Analytics" to Icons.Default.BarChart,
+        "Announcements" to Icons.Default.Campaign,
         strings.chat to Icons.Default.Chat
     )
 
@@ -118,14 +119,21 @@ fun TeacherDashboard(
     ) { padding ->
         Box(modifier = Modifier.padding(padding)) {
             if (showProfile) {
-                TeacherProfileScreen(state, onSignOut, onThemeToggle, isDarkTheme)
+                TeacherProfileScreen(
+                    state = state,
+                    onUpdateProfile = viewModel::updateProfile,
+                    onSignOut = onSignOut,
+                    onThemeToggle = onThemeToggle,
+                    isDarkTheme = isDarkTheme
+                )
             } else {
                 saveableStateHolder.SaveableStateProvider(selectedTab) {
                     when (selectedTab) {
                         0 -> TeacherHomeScreen(state, viewModel, onSignOut)
                         1 -> TeacherScheduleScreen(state, viewModel)
                         2 -> TeacherClassesScreen(state, viewModel)
-                        3 -> AnnouncementsScreen(
+                        3 -> TeacherAnalyticsScreen()
+                        4 -> AnnouncementsScreen(
                             announcements = state.announcements,
                             currentUserId = state.currentUser?.uid ?: "",
                             currentUserName = state.currentUser?.fullName ?: "",
@@ -153,7 +161,7 @@ fun TeacherDashboard(
                                 )
                             }
                         )
-                        4 -> TeacherChatScreen(state, viewModel)
+                        5 -> TeacherChatScreen(state, viewModel)
                     }
                 }
             }
