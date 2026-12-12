@@ -14,9 +14,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.fams.app.domain.model.*
-import com.fams.app.ui.components.AccessibilitySettingsCard
 import com.fams.app.ui.components.FamsStatCard
 import com.fams.app.ui.i18n.LocalAppStrings
+import com.fams.app.ui.shared.schedule.AcademicScheduleScreen
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -104,47 +104,11 @@ fun ClassRepHomeScreen(state: ClassRepUiState, viewModel: ClassRepViewModel) {
 
 @Composable
 fun ClassRepScheduleScreen(state: ClassRepUiState) {
-    val days = listOf("Monday","Tuesday","Wednesday","Thursday","Friday")
-    var selectedDay by remember { mutableStateOf("Monday") }
-    val dayEntries = state.schedule.filter { it.day == selectedDay }.sortedBy { it.startTime }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(modifier = Modifier.horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            days.forEach { day ->
-                FilterChip(selected = selectedDay == day, onClick = { selectedDay = day },
-                    label = { Text(day.take(3)) })
-            }
-        }
-        if (dayEntries.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No classes on $selectedDay", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        } else {
-            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(dayEntries) { entry ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Row(modifier = Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Column(modifier = Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(entry.startTime, style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.primary)
-                                Text(entry.endTime, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(entry.subjectName, style = MaterialTheme.typography.titleMedium)
-                                Text(entry.teacherName, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(entry.roomName, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    AcademicScheduleScreen(
+        schedule = state.schedule,
+        todayClasses = state.todayClasses,
+        isLoading = state.isLoading
+    )
 }
 
 // ── Chat Screen ───────────────────────────────────────────────────────────────
@@ -163,66 +127,4 @@ fun ClassRepChatScreen(state: ClassRepUiState, viewModel: ClassRepViewModel) {
         },
         onLoadAvailableUsers = { viewModel.loadAvailableUsers() }
     )
-}
-
-// ── Profile Screen ────────────────────────────────────────────────────────────
-
-@Composable
-fun ClassRepProfileScreen(state: ClassRepUiState, onSignOut: () -> Unit,
-    onThemeToggle: () -> Unit, isDarkTheme: Boolean) {
-    val user = state.currentUser
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.AccountCircle, null,
-                    modifier = Modifier.size(80.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.height(8.dp))
-                Text(user?.fullName ?: "Class Rep", style = MaterialTheme.typography.headlineSmall)
-                Badge { Text("Class Representative") }
-            }
-        }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Profile Information", style = MaterialTheme.typography.titleMedium)
-                    HorizontalDivider()
-                    RepProfileRow(Icons.Default.Email, "Email", user?.email ?: "")
-                    RepProfileRow(Icons.Default.Phone, "Phone", user?.phone.takeIf { !it.isNullOrBlank() } ?: "Not set")
-                    RepProfileRow(Icons.Default.Badge, "Student ID", user?.studentId.takeIf { !it.isNullOrBlank() } ?: "Not set")
-                    RepProfileRow(Icons.Default.Group, "Section",
-                        state.schedule.firstOrNull()?.sectionName ?: user?.sectionId ?: "Not assigned")
-                }
-            }
-        }
-        item {
-            val strings = LocalAppStrings.current
-            Card(modifier = Modifier.fillMaxWidth()) {
-                ListItem(headlineContent = { Text(strings.darkMode) },
-                    leadingContent = { Icon(if (isDarkTheme) Icons.Default.DarkMode else Icons.Default.LightMode, null) },
-                    trailingContent = { Switch(checked = isDarkTheme, onCheckedChange = { onThemeToggle() }) })
-            }
-        }
-        item { AccessibilitySettingsCard() }
-        item {
-            val strings = LocalAppStrings.current
-            Button(onClick = onSignOut, modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
-                Icon(Icons.Default.Logout, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(strings.signOut)
-            }
-        }
-    }
-}
-
-@Composable
-fun RepProfileRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(icon, null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-        Column {
-            Text(label, style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.bodyMedium)
-        }
-    }
 }
