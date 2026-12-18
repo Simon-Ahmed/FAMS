@@ -3,8 +3,10 @@ package com.fams.app.ui.screens.shared
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -20,6 +22,8 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
+data class AnnouncementSectionOption(val id: String, val name: String)
+
 @Composable
 fun AnnouncementsScreen(
     announcements: List<Announcement>,
@@ -28,7 +32,10 @@ fun AnnouncementsScreen(
     canPost: Boolean,
     targetRole: String,
     onPost: (title: String, body: String) -> Unit,
-    onReply: (announcementId: String, message: String) -> Unit
+    onReply: (announcementId: String, message: String) -> Unit,
+    sectionOptions: List<AnnouncementSectionOption> = emptyList(),
+    initialSectionIds: Set<String> = emptySet(),
+    onPostToSections: ((title: String, body: String, sectionIds: List<String>) -> Unit)? = null
 ) {
     var showPostDialog by remember { mutableStateOf(false) }
     var expandedId by remember { mutableStateOf<String?>(null) }
@@ -94,9 +101,15 @@ fun AnnouncementsScreen(
     if (showPostDialog) {
         PostAnnouncementDialog(
             targetRole = targetRole,
+            sectionOptions = sectionOptions,
+            initialSectionIds = initialSectionIds,
             onDismiss = { showPostDialog = false },
-            onConfirm = { title, body ->
-                onPost(title, body)
+            onConfirm = { title, body, sectionIds ->
+                if (onPostToSections != null) {
+                    onPostToSections(title, body, sectionIds)
+                } else {
+                    onPost(title, body)
+                }
                 showPostDialog = false
             }
         )
@@ -433,14 +446,20 @@ private fun EmptyAnnouncements(canPost: Boolean, onPost: () -> Unit) {
 @Composable
 private fun PostAnnouncementDialog(
     targetRole: String,
+    sectionOptions: List<AnnouncementSectionOption>,
+    initialSectionIds: Set<String>,
     onDismiss: () -> Unit,
-    onConfirm: (String, String) -> Unit
+    onConfirm: (String, String, List<String>) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
     var attemptedSubmit by remember { mutableStateOf(false) }
+    var selectedSectionIds by remember(sectionOptions, initialSectionIds) {
+        mutableStateOf(initialSectionIds.filter { id -> sectionOptions.any { it.id == id } }.toSet())
+    }
     val titleError = attemptedSubmit && title.trim().isBlank()
     val bodyError = attemptedSubmit && body.trim().isBlank()
+    val sectionError = attemptedSubmit && sectionOptions.isNotEmpty() && selectedSectionIds.isEmpty()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -448,25 +467,70 @@ private fun PostAnnouncementDialog(
         title = { Text("Post announcement") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                if (sectionOptions.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
                     ) {
-                        Icon(
-                            Icons.Default.Groups,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.Groups,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                "Audience: ${audienceLabel(targetRole)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        "Select one or more sections",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 200.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        sectionOptions.forEach { section ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = section.id in selectedSectionIds,
+                                    onCheckedChange = { checked ->
+                                        selectedSectionIds = if (checked) {
+                                            selectedSectionIds + section.id
+                                        } else {
+                                            selectedSectionIds - section.id
+                                        }
+                                    }
+                                )
+                                Text(
+                                    section.name,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                    if (sectionError) {
                         Text(
-                            "Audience: ${audienceLabel(targetRole)}",
+                            "Select at least one section",
                             style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
                 }
@@ -499,8 +563,10 @@ private fun PostAnnouncementDialog(
             Button(
                 onClick = {
                     attemptedSubmit = true
-                    if (title.trim().isNotBlank() && body.trim().isNotBlank()) {
-                        onConfirm(title.trim(), body.trim())
+                    if (title.trim().isNotBlank() && body.trim().isNotBlank() &&
+                        (sectionOptions.isEmpty() || selectedSectionIds.isNotEmpty())
+                    ) {
+                        onConfirm(title.trim(), body.trim(), selectedSectionIds.toList())
                     }
                 }
             ) {
@@ -567,6 +633,7 @@ private fun audienceLabel(targetRole: String): String =
         "student" -> "Students"
         "teacher" -> "Teachers"
         "class_rep" -> "Class representatives"
+        "sections" -> "Selected sections"
         else -> targetRole.ifBlank { "Everyone" }
     }
 

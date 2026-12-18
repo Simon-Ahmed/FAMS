@@ -1,5 +1,6 @@
 package com.fams.app.ui.screens.shared
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -66,6 +67,12 @@ fun SharedChatScreen(
     }
     val inConversation = activeOtherId.isNotBlank()
 
+    BackHandler(enabled = inConversation) {
+        selectedThread = null
+        selectedNewUser = null
+        messageText = ""
+    }
+
     if (!inConversation) {
         ChatInbox(
             chatThreads = chatThreads,
@@ -129,6 +136,16 @@ private fun ChatInbox(
     val sortedThreads = remember(chatThreads) {
         chatThreads.sortedByDescending { it.lastMessageAt }
     }
+    var threadQuery by remember { mutableStateOf("") }
+    val filteredThreads = remember(sortedThreads, threadQuery, currentUserId) {
+        if (threadQuery.isBlank()) sortedThreads
+        else sortedThreads.filter { thread ->
+            val otherId = thread.participantIds.firstOrNull { it != currentUserId }.orEmpty()
+            val otherName = thread.participantNames[otherId].orEmpty()
+            otherName.contains(threadQuery, ignoreCase = true) ||
+                thread.lastMessage.contains(threadQuery, ignoreCase = true)
+        }
+    }
     val unreadCount = chatThreads.sumOf { it.unreadCount }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -174,25 +191,61 @@ private fun ChatInbox(
             if (sortedThreads.isEmpty()) {
                 EmptyChatInbox(onNewConversation)
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(sortedThreads, key = { it.id }) { thread ->
-                        val otherId = thread.participantIds.firstOrNull { it != currentUserId }.orEmpty()
-                        val otherName = thread.participantNames[otherId]
-                            .orEmpty()
-                            .ifBlank { "Unknown user" }
-                        ChatThreadCard(
-                            name = otherName,
-                            lastMessage = thread.lastMessage,
-                            lastMessageAt = thread.lastMessageAt,
-                            unreadCount = thread.unreadCount,
-                            onClick = { onThreadSelected(thread) }
-                        )
+                OutlinedTextField(
+                    value = threadQuery,
+                    onValueChange = { threadQuery = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    placeholder = { Text("Search conversations") },
+                    singleLine = true,
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
+                    trailingIcon = {
+                        if (threadQuery.isNotBlank()) {
+                            IconButton(onClick = { threadQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                            }
+                        }
                     }
-                    item { Spacer(Modifier.height(72.dp)) }
+                )
+                if (filteredThreads.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("No matching conversations", style = MaterialTheme.typography.titleSmall)
+                            TextButton(onClick = { threadQuery = "" }) {
+                                Text("Clear search")
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(filteredThreads, key = { it.id }) { thread ->
+                            val otherId = thread.participantIds.firstOrNull { it != currentUserId }.orEmpty()
+                            val otherName = thread.participantNames[otherId]
+                                .orEmpty()
+                                .ifBlank { "Unknown user" }
+                            ChatThreadCard(
+                                name = otherName,
+                                lastMessage = thread.lastMessage,
+                                lastMessageAt = thread.lastMessageAt,
+                                unreadCount = thread.unreadCount,
+                                onClick = { onThreadSelected(thread) }
+                            )
+                        }
+                        item { Spacer(Modifier.height(72.dp)) }
+                    }
                 }
             }
         }

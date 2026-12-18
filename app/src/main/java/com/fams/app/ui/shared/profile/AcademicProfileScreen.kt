@@ -16,36 +16,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.fams.app.domain.model.User
-import com.fams.app.ui.components.AccessibilitySettingsCard
 import com.fams.app.ui.i18n.LocalAppStrings
 import com.fams.app.ui.theme.DbuBlue
 import com.fams.app.ui.theme.DbuBlueDark
-
-data class AcademicProfileStat(
-    val icon: ImageVector,
-    val value: String,
-    val label: String
-)
 
 @Composable
 fun AcademicProfileScreen(
     user: User?,
     roleTitle: String,
-    sectionName: String,
-    stats: List<AcademicProfileStat>,
+    sectionName: String?,
+    sectionNameError: String?,
+    streamName: String?,
+    streamNameError: String?,
     isSaving: Boolean,
     onUpdateProfile: (fullName: String, phone: String) -> Unit,
-    onSignOut: () -> Unit,
-    onThemeToggle: () -> Unit,
-    isDarkTheme: Boolean,
+    onOpenSettings: () -> Unit,
     successMessage: String?,
     errorMessage: String?
 ) {
     var showEditDialog by rememberSaveable { mutableStateOf(false) }
-    var showSignOutDialog by rememberSaveable { mutableStateOf(false) }
     var editSubmitted by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(isSaving, successMessage, errorMessage) {
@@ -73,87 +64,75 @@ fun AcademicProfileScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
-                        Brush.linearGradient(
-                            colors = listOf(DbuBlueDark, DbuBlue, DbuBlue.copy(alpha = 0.82f))
+                        Brush.horizontalGradient(
+                            colors = listOf(DbuBlueDark, DbuBlue)
                         )
                     )
-                    .padding(horizontal = 20.dp, vertical = 28.dp)
+                    .padding(horizontal = 16.dp, vertical = 20.dp)
             ) {
-                Column(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Surface(
-                        modifier = Modifier.size(92.dp),
+                        modifier = Modifier.size(72.dp),
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f),
                         border = BorderStroke(
                             2.dp,
-                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.72f)
+                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.5f)
                         )
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = initials,
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = user?.fullName?.ifBlank { roleTitle } ?: roleTitle,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        text = roleTitle,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.86f)
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    AssistChip(
-                        onClick = { showEditDialog = true },
-                        label = { Text("Edit profile") },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.Edit,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = MaterialTheme.colorScheme.onPrimary,
-                            labelColor = DbuBlueDark,
-                            leadingIconContentColor = DbuBlueDark
-                        )
-                    )
-                }
-            }
-        }
 
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                stats.forEach { stat ->
-                    AcademicProfileStatCard(
-                        modifier = Modifier.weight(1f),
-                        stat = stat
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = user?.fullName?.ifBlank { roleTitle } ?: roleTitle,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.Verified,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = roleTitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = { showEditDialog = true },
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.1f),
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = "Edit Profile")
+                    }
                 }
             }
         }
@@ -183,65 +162,34 @@ fun AcademicProfileScreen(
                 AcademicProfileRow(
                     Icons.Default.Groups,
                     "Section",
-                    sectionName.ifBlank { "Not assigned" }
+                    sectionName?.takeIf { it.isNotBlank() } ?: when {
+                        user?.sectionId.isNullOrBlank() -> "Not assigned"
+                        sectionNameError != null -> "Could not load section name: $sectionNameError"
+                        else -> "Section name unavailable"
+                    }
                 )
-                FilledTonalButton(
-                    onClick = { showEditDialog = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Edit profile")
-                }
-            }
-        }
-
-        item {
-            val strings = LocalAppStrings.current
-            AcademicProfileSection(
-                title = "Preferences",
-                subtitle = "Customize your app experience",
-                icon = Icons.Default.Tune,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            ) {
-                ListItem(
-                    headlineContent = { Text(strings.darkMode) },
-                    supportingContent = {
-                        Text(if (isDarkTheme) "Dark appearance is active" else "Light appearance is active")
-                    },
-                    leadingContent = {
-                        Icon(
-                            if (isDarkTheme) Icons.Default.DarkMode else Icons.Default.LightMode,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    trailingContent = {
-                        Switch(checked = isDarkTheme, onCheckedChange = { onThemeToggle() })
-                    },
-                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
+                AcademicProfileRow(
+                    Icons.Default.School,
+                    "Stream",
+                    streamName?.takeIf { it.isNotBlank() } ?: when {
+                        streamNameError != null -> "Could not load stream name: $streamNameError"
+                        else -> "Not assigned"
+                    }
                 )
             }
         }
 
         item {
-            AccessibilitySettingsCard(modifier = Modifier.padding(horizontal = 16.dp))
-        }
-
-        item {
             val strings = LocalAppStrings.current
-            OutlinedButton(
-                onClick = { showSignOutDialog = true },
+            FilledTonalButton(
+                onClick = onOpenSettings,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error
-                )
             ) {
-                Icon(Icons.Default.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(strings.signOut)
+                Text(strings.settings)
             }
         }
     }
@@ -261,64 +209,6 @@ fun AcademicProfileScreen(
         )
     }
 
-    if (showSignOutDialog) {
-        AlertDialog(
-            onDismissRequest = { showSignOutDialog = false },
-            icon = { Icon(Icons.Default.Logout, contentDescription = null) },
-            title = { Text("Sign out?") },
-            text = { Text("You will need to sign in again to access your workspace.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showSignOutDialog = false
-                        onSignOut()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error
-                    )
-                ) {
-                    Text("Sign out")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSignOutDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-}
-
-@Composable
-private fun AcademicProfileStatCard(
-    modifier: Modifier = Modifier,
-    stat: AcademicProfileStat
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        tonalElevation = 1.dp
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(stat.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Text(
-                stat.value,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                stat.label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
 }
 
 @Composable

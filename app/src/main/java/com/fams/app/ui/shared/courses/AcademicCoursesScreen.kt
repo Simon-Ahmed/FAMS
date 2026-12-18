@@ -1,5 +1,6 @@
 package com.fams.app.ui.shared.courses
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -46,6 +47,19 @@ fun AcademicCoursesScreen(
     }
     var selectedCourse by remember { mutableStateOf<AcademicCourse?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    BackHandler(enabled = selectedCourse != null) {
+        selectedCourse = null
+    }
+
+    val filteredCourses = remember(courses, searchQuery) {
+        if (searchQuery.isBlank()) courses
+        else courses.filter { course ->
+            course.name.contains(searchQuery, ignoreCase = true) ||
+                course.teacherName.contains(searchQuery, ignoreCase = true)
+        }
+    }
 
     if (selectedCourse == null) {
         LazyColumn(
@@ -73,15 +87,43 @@ fun AcademicCoursesScreen(
                 )
             }
 
-            if (courses.isEmpty()) {
+            if (courses.isNotEmpty()) {
                 item {
-                    CourseEmptyState(
-                        title = "No courses available",
-                        message = "Courses from your published schedule will appear here."
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Search course or teacher") },
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
+                        trailingIcon = {
+                            if (searchQuery.isNotBlank()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        }
                     )
                 }
+            }
+
+            if (filteredCourses.isEmpty()) {
+                item {
+                    CourseEmptyState(
+                        title = if (courses.isEmpty()) "No courses available" else "No matching courses",
+                        message = if (courses.isEmpty()) "Courses from your published schedule will appear here."
+                        else "Try a different course or teacher name."
+                    )
+                    if (searchQuery.isNotBlank()) {
+                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            TextButton(onClick = { searchQuery = "" }) {
+                                Text("Clear search")
+                            }
+                        }
+                    }
+                }
             } else {
-                items(courses, key = { it.id }) { course ->
+                items(filteredCourses, key = { it.id }) { course ->
                     CourseCard(
                         course = course,
                         onClick = {
