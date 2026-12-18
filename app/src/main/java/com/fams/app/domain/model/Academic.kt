@@ -27,12 +27,34 @@ data class TeacherAttendanceRecord(
     val markedByRepId: String = ""
 )
 
+data class AttendanceSession(
+    val id: String = "",
+    val code: String = "",
+    val teacherId: String = "",
+    val teacherName: String = "",
+    val sectionId: String = "",
+    val subjectId: String = "",
+    val subjectName: String = "",
+    val date: String = "",
+    val createdAt: Long = 0L,
+    val expiresAt: Long = 0L,
+    val isActive: Boolean = true
+)
+
 enum class AttendanceStatus(val value: String) {
     PRESENT("present"),
     ABSENT("absent"),
     LATE("late");
     companion object {
         fun from(v: String) = values().firstOrNull { it.value == v } ?: ABSENT
+    }
+}
+
+enum class AttachmentType(val value: String) {
+    LOCAL_FILE("local"),
+    EXTERNAL_URL("url");
+    companion object {
+        fun from(v: String) = values().firstOrNull { it.value == v } ?: EXTERNAL_URL
     }
 }
 
@@ -48,6 +70,7 @@ data class Material(
     val uploaderName: String = "",
     val fileUrl: String = "",
     val fileName: String = "",
+    val attachmentType: String = "url",
     val uploadedAt: Long = 0L
 )
 
@@ -73,6 +96,7 @@ data class Submission(
     val textResponse: String = "",
     val fileUrl: String = "",
     val fileName: String = "",
+    val attachmentType: String = "url",
     val submittedAt: Long = 0L,
     val grade: Double? = null,
     val feedback: String = ""
@@ -127,6 +151,27 @@ data class QuizSession(
 
 // ── Grades ────────────────────────────────────────────────────────────────────
 
+data class AssessmentItem(
+    val name: String = "",
+    val score: Double = 0.0,
+    val maxScore: Double = 100.0
+)
+
+data class AssessmentTemplateItem(
+    val name: String = "",
+    val maxScore: Double = 100.0
+)
+
+data class SectionAssessmentScheme(
+    val id: String = "",
+    val sectionId: String = "",
+    val subjectId: String = "",
+    val subjectName: String = "",
+    val teacherId: String = "",
+    val items: List<AssessmentTemplateItem> = emptyList(),
+    val updatedAt: Long = 0L
+)
+
 data class Grade(
     val id: String = "",
     val studentId: String = "",
@@ -136,7 +181,8 @@ data class Grade(
     val teacherId: String = "",
     val value: Double = 0.0,
     val letterGrade: String = "",
-    val recordedAt: Long = 0L
+    val recordedAt: Long = 0L,
+    val assessments: List<AssessmentItem> = emptyList()
 )
 
 // ── Complaints ────────────────────────────────────────────────────────────────
@@ -179,7 +225,8 @@ data class Announcement(
     val body: String = "",
     val authorId: String = "",
     val authorName: String = "",
-    val targetRole: String = "all",   // "all", "student", "teacher", sectionId
+    val targetRole: String = "all",   // "all", a role, a legacy sectionId, or "sections"
+    val targetSections: List<String> = emptyList(),
     val createdAt: Long = 0L,
     val replies: List<AnnouncementReply> = emptyList()
 )
@@ -213,8 +260,16 @@ data class ChatMessage(
     val receiverId: String = "",
     val message: String = "",
     val timestamp: Long = 0L,
-    val isRead: Boolean = false
+    val isRead: Boolean = false,
+    val deliveryState: ChatDeliveryState = ChatDeliveryState.SENT
 )
+
+enum class ChatDeliveryState {
+    SENDING,
+    SENT,
+    READ,
+    FAILED
+}
 
 data class ChatThread(
     val id: String = "",           // sorted uid1_uid2

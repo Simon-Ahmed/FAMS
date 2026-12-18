@@ -15,21 +15,55 @@ class ScheduleDataRepository(
         return try {
             val snap = firestore.collection("subjects").get().await()
             Result.success(snap.documents.map { doc ->
+                val rawTargets = (doc.get("targetStreams") as? List<*>)
+                    ?.mapNotNull { it as? String }
+                    .orEmpty()
                 Subject(
                     id = doc.id,
+                    code = doc.getString("code") ?: "",
                     name = doc.getString("name") ?: "",
                     description = doc.getString("description") ?: "",
-                    creditHours = (doc.getLong("creditHours") ?: doc.getLong("hoursPerWeek") ?: 3L).toInt()
+                    creditHours = (doc.getLong("creditHours") ?: doc.getLong("hoursPerWeek") ?: 3L).toInt(),
+                    parentTrack = AcademicTrack.fromString(doc.getString("parentTrack")),
+                    semester = (doc.getLong("semester") ?: 1L).toInt(),
+                    targetStreams = rawTargets
                 )
             }.sortedBy { it.name })
         } catch (e: Exception) { Result.failure(e) }
     }
 
-    suspend fun addSubject(name: String, description: String = "", creditHours: Int): Result<Subject> {
+    suspend fun addSubject(
+        name: String,
+        description: String = "",
+        creditHours: Int,
+        code: String = "",
+        parentTrack: AcademicTrack = AcademicTrack.SHARED,
+        semester: Int = 1,
+        targetStreams: List<String> = emptyList()
+    ): Result<Subject> {
         return try {
-            val data = mapOf("name" to name, "description" to description, "creditHours" to creditHours)
+            val data = mapOf(
+                "code" to code,
+                "name" to name,
+                "description" to description,
+                "creditHours" to creditHours,
+                "parentTrack" to parentTrack.value,
+                "semester" to semester,
+                "targetStreams" to targetStreams
+            )
             val ref = firestore.collection("subjects").add(data).await()
-            Result.success(Subject(id = ref.id, name = name, description = description, creditHours = creditHours))
+            Result.success(
+                Subject(
+                    id = ref.id,
+                    code = code,
+                    name = name,
+                    description = description,
+                    creditHours = creditHours,
+                    parentTrack = parentTrack,
+                    semester = semester,
+                    targetStreams = targetStreams
+                )
+            )
         } catch (e: Exception) { Result.failure(e) }
     }
 
@@ -108,10 +142,23 @@ class ScheduleDataRepository(
 
     // ── Teacher-Subject Mappings ───────────────────────────────────────────────
 
-    suspend fun getTeacherSubjects(): Result<List<TeacherSubject>> {
+    suspend fun getTeacherSubjects(academicPeriodId: String?): Result<List<TeacherSubject>> {
         return try {
+            val config = firestore.collection("config")
+                .document("academicPeriod").get().await()
+            val activePeriodId = academicPeriodId?.takeIf { it.isNotBlank() }
+            val legacyPeriodId = config.getString("legacyAcademicPeriodId")
             val snap = firestore.collection("teacherSubjects").get().await()
-            Result.success(snap.documents.map { doc ->
+            val matching = snap.documents.filter { doc ->
+                val assignmentPeriodId = doc.getString("academicPeriodId")
+                when {
+                    activePeriodId == null -> assignmentPeriodId.isNullOrBlank()
+                    assignmentPeriodId == activePeriodId -> true
+                    legacyPeriodId == activePeriodId && assignmentPeriodId.isNullOrBlank() -> true
+                    else -> false
+                }
+            }
+            Result.success(matching.map { doc ->
                 TeacherSubject(
                     id = doc.id,
                     teacherId = doc.getString("teacherId") ?: "",
@@ -121,9 +168,25 @@ class ScheduleDataRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
-    suspend fun assignTeacherSubject(teacherId: String, subjectId: String): Result<Unit> {
+    suspend fun assignTeacherSubject(
+        teacherId: String,
+        subjectId: String,
+        academicPeriodId: String
+    ): Result<Unit> {
         return try {
-            val data = mapOf("teacherId" to teacherId, "subjectId" to subjectId)
+            val activePeriodId = firestore.collection("config")
+                .document("academicPeriod").get().await()
+                .getString("activePeriodId")
+            if (activePeriodId != academicPeriodId) {
+                return Result.failure(
+                    IllegalStateException("Select the active academic period before assigning teachers.")
+                )
+            }
+            val data = mapOf(
+                "teacherId" to teacherId,
+                "subjectId" to subjectId,
+                "academicPeriodId" to academicPeriodId
+            )
             firestore.collection("teacherSubjects").add(data).await()
             Result.success(Unit)
         } catch (e: Exception) { Result.failure(e) }
@@ -168,10 +231,25 @@ class ScheduleDataRepository(
 
     // ── Published Schedule ────────────────────────────────────────────────────
 
-    suspend fun saveSchedule(entries: List<ScheduleEntry>, status: ScheduleStatus): Result<String> {
+    suspend fun saveSchedule(
+        entries: List<ScheduleEntry>,
+        status: ScheduleStatus,
+        academicPeriod: AcademicPeriod
+    ): Result<String> {
         return try {
+            val activePeriodId = firestore.collection("config")
+                .document("academicPeriod").get().await()
+                .getString("activePeriodId")
+            if (activePeriodId != academicPeriod.id) {
+                return Result.failure(
+                    IllegalStateException("Select the active academic period before publishing a schedule.")
+                )
+            }
             val scheduleData = mapOf(
                 "status" to status.value,
+                "academicPeriodId" to academicPeriod.id,
+                "academicYear" to academicPeriod.academicYear,
+                "termName" to academicPeriod.termName,
                 "generatedAt" to System.currentTimeMillis(),
                 "publishedAt" to if (status == ScheduleStatus.PUBLISHED) System.currentTimeMillis() else 0L
             )
@@ -203,15 +281,28 @@ class ScheduleDataRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
-    suspend fun getPublishedSchedule(): Result<List<ScheduleEntry>> {
+    suspend fun getPublishedSchedule(academicPeriodId: String?): Result<List<ScheduleEntry>> {
         return try {
+            val config = firestore.collection("config")
+                .document("academicPeriod").get().await()
+            val activePeriodId = academicPeriodId?.takeIf { it.isNotBlank() }
+            val legacyPeriodId = config.getString("legacySchedulePeriodId")
             val schedSnap = firestore.collection("schedules")
                 .whereEqualTo("status", ScheduleStatus.PUBLISHED.value)
                 .get().await()
 
             if (schedSnap.isEmpty) return Result.success(emptyList())
 
-            val latestSchedule = schedSnap.documents.maxByOrNull {
+            val matchingSchedules = schedSnap.documents.filter { schedule ->
+                val schedulePeriodId = schedule.getString("academicPeriodId")
+                when {
+                    activePeriodId == null -> schedulePeriodId.isNullOrBlank()
+                    schedulePeriodId == activePeriodId -> true
+                    legacyPeriodId == activePeriodId && schedulePeriodId.isNullOrBlank() -> true
+                    else -> false
+                }
+            }
+            val latestSchedule = matchingSchedules.maxByOrNull {
                 it.getLong("publishedAt") ?: 0L
             } ?: return Result.success(emptyList())
 
@@ -239,15 +330,28 @@ class ScheduleDataRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
-    suspend fun deletePublishedSchedule(): Result<Unit> {
+    suspend fun deletePublishedSchedule(academicPeriodId: String?): Result<Unit> {
         return try {
+            val config = firestore.collection("config")
+                .document("academicPeriod").get().await()
+            val activePeriodId = academicPeriodId?.takeIf { it.isNotBlank() }
+            val legacyPeriodId = config.getString("legacySchedulePeriodId")
             val schedSnap = firestore.collection("schedules")
                 .whereEqualTo("status", ScheduleStatus.PUBLISHED.value)
                 .get().await()
 
             if (schedSnap.isEmpty) return Result.success(Unit)
 
-            val latestSchedule = schedSnap.documents.maxByOrNull {
+            val matchingSchedules = schedSnap.documents.filter { schedule ->
+                val schedulePeriodId = schedule.getString("academicPeriodId")
+                when {
+                    activePeriodId == null -> schedulePeriodId.isNullOrBlank()
+                    schedulePeriodId == activePeriodId -> true
+                    legacyPeriodId == activePeriodId && schedulePeriodId.isNullOrBlank() -> true
+                    else -> false
+                }
+            }
+            val latestSchedule = matchingSchedules.maxByOrNull {
                 it.getLong("publishedAt") ?: 0L
             } ?: return Result.success(Unit)
 

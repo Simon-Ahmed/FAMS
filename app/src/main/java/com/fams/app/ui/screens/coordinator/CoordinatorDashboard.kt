@@ -1,25 +1,43 @@
 package com.fams.app.ui.screens.coordinator
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.fams.app.di.FirebaseModule
+import com.fams.app.ui.i18n.LocalAppStrings
+import com.fams.app.ui.shared.profile.AppSettingsScreen
+import com.fams.app.ui.theme.DbuGold
 
-sealed class CoordinatorTab(
+enum class CoordinatorTab(
     val label: String,
     val icon: androidx.compose.ui.graphics.vector.ImageVector
 ) {
-    object Home       : CoordinatorTab("Home",       Icons.Default.Dashboard)
-    object Students   : CoordinatorTab("Students",   Icons.Default.People)
-    object Teachers   : CoordinatorTab("Teachers",   Icons.Default.School)
-    object Sections   : CoordinatorTab("Sections",   Icons.Default.GridView)
-    object Attendance : CoordinatorTab("Attendance", Icons.Default.HowToReg)
-    object Schedule   : CoordinatorTab("Schedule",   Icons.Default.CalendarMonth)
+    Home("Home", Icons.Default.Dashboard),
+    Users("Users", Icons.Default.People),
+    Sections("Sections", Icons.Default.GridView),
+    Attendance("Attendance", Icons.Default.HowToReg),
+    Schedule("Schedule", Icons.Default.CalendarMonth)
+}
+
+enum class CoordinatorSetupAction {
+    ACADEMIC_PERIOD,
+    STREAMS,
+    SECTIONS,
+    SUBJECTS,
+    TEACHERS,
+    TEACHER_ASSIGNMENTS,
+    STUDENTS
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -31,13 +49,25 @@ fun CoordinatorDashboard(
     viewModel: CoordinatorViewModel = viewModel(factory = CoordinatorViewModel.Factory)
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    var selectedTab by remember { mutableStateOf<CoordinatorTab>(CoordinatorTab.Home) }
+    var selectedTab by rememberSaveable { mutableStateOf(CoordinatorTab.Home) }
+    var selectedUsersSubTab by rememberSaveable { mutableIntStateOf(0) }
+    var requestedScheduleStep by rememberSaveable { mutableIntStateOf(0) }
+    var scheduleNavigationRequest by rememberSaveable { mutableIntStateOf(0) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showPlacementManager by rememberSaveable { mutableStateOf(false) }
+    val saveableStateHolder = rememberSaveableStateHolder()
     val snackbarHostState = remember { SnackbarHostState() }
-    val coordinatorEmail = remember { FirebaseModule.auth.currentUser?.email ?: "" }
+    val strings = LocalAppStrings.current
 
-    LaunchedEffect(uiState.errorMessage) {
-        uiState.errorMessage?.let {
-            snackbarHostState.showSnackbar(it)
+    BackHandler(enabled = showSettings || showPlacementManager) {
+        if (showPlacementManager) showPlacementManager = false
+        else if (showSettings) showSettings = false
+    }
+
+    LaunchedEffect(uiState.errorMessage, uiState.successMessage) {
+        val msg = uiState.errorMessage ?: uiState.successMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
             viewModel.clearMessages()
         }
     }
@@ -62,34 +92,54 @@ fun CoordinatorDashboard(
                         }
                     }
                     Text(
-                        "You will be signed out after dismissing. Sign back in as coordinator.",
+                        "Share this temporary password securely. The user will be required to change it on first sign-in.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    viewModel.clearMessages()
-                    onSignOut()
-                }) { Text("Done — Sign me back in") }
+                Button(onClick = { viewModel.clearMessages() }) { Text("Done") }
             }
         )
     }
 
-    val tabs = listOf(
-        CoordinatorTab.Home,
-        CoordinatorTab.Students,
-        CoordinatorTab.Teachers,
-        CoordinatorTab.Sections,
-        CoordinatorTab.Attendance,
-        CoordinatorTab.Schedule
-    )
+    val tabs = CoordinatorTab.entries
+
+    if (showPlacementManager) {
+        PlacementManagerScreen(
+            onBack = {
+                showPlacementManager = false
+                viewModel.loadAll()
+            }
+        )
+        return
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(selectedTab.label) },
+                title = {
+                    Column {
+                        Text(
+                            text = "ደብረ ብርሃን ዩኒቨርሲቲ • DEBRE BIRHAN UNIVERSITY",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                        )
+                        Text(
+                            text = if (showSettings) strings.settings
+                            else "FAMS Coordinator • ${selectedTab.label}",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                },
+                navigationIcon = {
+                    if (showSettings) {
+                        IconButton(onClick = { showSettings = false }) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                },
                 actions = {
                     IconButton(onClick = onThemeToggle) {
                         Icon(
@@ -110,28 +160,151 @@ fun CoordinatorDashboard(
             )
         },
         bottomBar = {
-            NavigationBar {
-                tabs.forEach { tab ->
-                    NavigationBarItem(
-                        selected = selectedTab == tab,
-                        onClick = { selectedTab = tab },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) }
-                    )
+            if (!showSettings) {
+                NavigationBar {
+                    tabs.forEach { tab ->
+                        val labelText = when (tab) {
+                            CoordinatorTab.Home -> strings.home
+                            CoordinatorTab.Users -> strings.users
+                            CoordinatorTab.Sections -> strings.sections
+                            CoordinatorTab.Attendance -> strings.attendance
+                            CoordinatorTab.Schedule -> strings.schedule
+                        }
+                        NavigationBarItem(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTab = tab },
+                            icon = { Icon(tab.icon, contentDescription = labelText) },
+                            label = {
+                                Text(
+                                    text = labelText,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        )
+                    }
                 }
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        Box(modifier = Modifier.padding(padding)) {
-            when (selectedTab) {
-                CoordinatorTab.Home       -> CoordinatorHomeTab(uiState)
-                CoordinatorTab.Students   -> StudentsTab(uiState, viewModel, coordinatorEmail)
-                CoordinatorTab.Teachers   -> TeachersTab(uiState, viewModel, coordinatorEmail)
-                CoordinatorTab.Sections   -> SectionsTab(uiState, viewModel)
-                CoordinatorTab.Attendance -> CoordinatorAttendanceTab(uiState, viewModel)
-                CoordinatorTab.Schedule   -> ScheduleScreen()
+        Box(modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (showSettings) {
+                AppSettingsScreen(
+                    onSignOut = onSignOut
+                )
+            } else {
+                saveableStateHolder.SaveableStateProvider(selectedTab) {
+                    when (selectedTab) {
+                    CoordinatorTab.Home -> CoordinatorHomeTab(
+                        uiState = uiState,
+                        onNavigateToAttendance = { selectedTab = CoordinatorTab.Attendance },
+                        onNavigateToPlacement = { showPlacementManager = true },
+                        onNavigateToSchedule = {
+                            requestedScheduleStep = 3
+                            scheduleNavigationRequest++
+                            selectedTab = CoordinatorTab.Schedule
+                        },
+                        onNavigateToSetupAction = { action ->
+                            when (action) {
+                                CoordinatorSetupAction.SECTIONS -> selectedTab = CoordinatorTab.Sections
+                                CoordinatorSetupAction.ACADEMIC_PERIOD -> {
+                                    requestedScheduleStep = 0
+                                    scheduleNavigationRequest++
+                                    selectedTab = CoordinatorTab.Schedule
+                                }
+                                CoordinatorSetupAction.STREAMS -> {
+                                    requestedScheduleStep = 0
+                                    scheduleNavigationRequest++
+                                    selectedTab = CoordinatorTab.Schedule
+                                }
+                                CoordinatorSetupAction.SUBJECTS -> {
+                                    requestedScheduleStep = 1
+                                    scheduleNavigationRequest++
+                                    selectedTab = CoordinatorTab.Schedule
+                                }
+                                CoordinatorSetupAction.TEACHERS -> {
+                                    selectedUsersSubTab = 1
+                                    selectedTab = CoordinatorTab.Users
+                                }
+                                CoordinatorSetupAction.TEACHER_ASSIGNMENTS -> {
+                                    selectedTab = if (uiState.teachers.isEmpty()) {
+                                        selectedUsersSubTab = 1
+                                        CoordinatorTab.Users
+                                    } else {
+                                        requestedScheduleStep = 2
+                                        scheduleNavigationRequest++
+                                        CoordinatorTab.Schedule
+                                    }
+                                }
+                                CoordinatorSetupAction.STUDENTS -> {
+                                    selectedUsersSubTab = 0
+                                    selectedTab = CoordinatorTab.Users
+                                }
+                            }
+                        }
+                    )
+                    CoordinatorTab.Users -> CoordinatorUsersTab(
+                        uiState = uiState,
+                        viewModel = viewModel,
+                        selectedSubTab = selectedUsersSubTab,
+                        onSubTabSelected = { selectedUsersSubTab = it }
+                    )
+                    CoordinatorTab.Sections -> SectionsTab(uiState, viewModel)
+                    CoordinatorTab.Attendance -> CoordinatorAttendanceTab(uiState, viewModel)
+                    CoordinatorTab.Schedule -> ScheduleScreen(
+                        initialStep = requestedScheduleStep,
+                        navigationRequest = scheduleNavigationRequest,
+                        onActivePeriodChanged = { viewModel.loadAll() },
+                        onAcademicStructureChanged = { viewModel.loadAll() },
+                        onNavigateToSections = { selectedTab = CoordinatorTab.Sections }
+                    )
+                    }
+                }
             }
+            if (!showSettings) {
+                Surface(
+                    onClick = { showSettings = true },
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 6.dp)
+                        .size(44.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    border = BorderStroke(2.dp, DbuGold),
+                    shadowElevation = 6.dp
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = strings.settings,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CoordinatorUsersTab(
+    uiState: CoordinatorUiState,
+    viewModel: CoordinatorViewModel,
+    selectedSubTab: Int,
+    onSubTabSelected: (Int) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex = selectedSubTab) {
+            Tab(selected = selectedSubTab == 0, onClick = { onSubTabSelected(0) }, text = { Text("Students") })
+            Tab(selected = selectedSubTab == 1, onClick = { onSubTabSelected(1) }, text = { Text("Teachers") })
+        }
+        when (selectedSubTab) {
+            0 -> StudentsTab(uiState, viewModel)
+            1 -> TeachersTab(uiState, viewModel)
         }
     }
 }

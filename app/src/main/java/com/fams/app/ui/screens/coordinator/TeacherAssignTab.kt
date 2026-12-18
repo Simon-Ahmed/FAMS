@@ -60,6 +60,40 @@ fun UnavailabilityPanel(uiState: ScheduleUiState, viewModel: ScheduleViewModel) 
                         Spacer(Modifier.height(8.dp))
                     }
                 }
+                if (uiState.unavailabilities.isEmpty()) {
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.EventBusy,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(36.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    "No unavailability rules",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    "Tap + to block specific time slots when a teacher cannot teach.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
                 items(uiState.unavailabilities) { u ->
                     val teacher = uiState.teachers.find { it.uid == u.teacherId }
                     val slot = uiState.timeSlots.find { it.id == u.timeSlotId }
@@ -149,10 +183,10 @@ fun AddUnavailabilityDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
-                if (selectedTeacherId.isNotBlank() && selectedSlotId.isNotBlank())
-                    onConfirm(selectedTeacherId, selectedSlotId)
-            }) { Text("Add") }
+            Button(
+                onClick = { onConfirm(selectedTeacherId, selectedSlotId) },
+                enabled = selectedTeacherId.isNotBlank() && selectedSlotId.isNotBlank()
+            ) { Text("Add") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )

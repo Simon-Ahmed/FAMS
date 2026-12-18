@@ -16,11 +16,25 @@
 
 ## 🛠️ Tech Stack
 *   **Language:** Kotlin
-*   **UI Framework:** Jetpack Compose (Modern Declarative UI)
-*   **Backend:** Firebase (Auth, Firestore, Storage, Messaging)
-*   **Architecture:** MVVM + Clean Architecture Principles
+*   **UI Framework:** Jetpack Compose (Material 3)
+*   **Backend:** Firebase (Auth, Firestore, Cloud Functions v2, Storage)
+*   **Security:** Role-based Firestore Security Rules (`firestore.rules`), server-side account provisioning (`createUserAccount`), and first-login forced password change
+*   **Architecture:** MVVM + Activity-scoped `SessionViewModel`
+
+## 🔥 Firebase Setup & Local Development
+1. **Centralized Firebase (`fams-development`):** Debug and release builds connect to the shared `fams-development` Firebase project by default. Place the team's `google-services.json` in `app/google-services.json` (gitignored for security) before building in Android Studio.
+2. **Optional Firebase Emulators:** To run against local emulators instead of the cloud project, start `firebase emulators:start` from the repository root and add `FAMS_USE_EMULATOR=true` to `local.properties` (and `FAMS_EMULATOR_HOST=<your-pc-lan-ip>` when testing on a physical phone over Wi-Fi).
 
 ## 👥 Contributors
+
+### Enhancement Team — Group 12 (Debre Berhan University, Dept. of Software Engineering)
+| No | Student Name | Student ID |
+| :--- | :--- | :--- |
+| 1 | Shambel Kibre | 1601605 |
+| 2 | Abenezer Andualem | 1700018 |
+| 3 | Naomi Dereje | 1601547 |
+
+### Original Authors (Previous Year)
 1. Simon Ahmed
 2. Sosina Amare
 3. Robel Bahiru

@@ -19,8 +19,18 @@ import com.fams.app.ui.components.SelectionModeHeader
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AcademicDataTab(uiState: ScheduleUiState, viewModel: ScheduleViewModel) {
-    var section by remember { mutableIntStateOf(0) }
+fun AcademicDataTab(
+    uiState: ScheduleUiState,
+    viewModel: ScheduleViewModel,
+    initialSection: Int = 0,
+    sectionRequest: Int = 0
+) {
+    var section by remember { mutableIntStateOf(initialSection.coerceIn(0, 2)) }
+    LaunchedEffect(sectionRequest) {
+        if (sectionRequest > 0) {
+            section = initialSection.coerceIn(0, 2)
+        }
+    }
     val tabs = listOf("Subjects", "Rooms", "Time Slots")
     Column(modifier = Modifier.fillMaxSize()) {
         TabRow(selectedTabIndex = section) {
@@ -59,9 +69,50 @@ fun SubjectsSection(uiState: ScheduleUiState, viewModel: ScheduleViewModel) {
         Box(modifier = Modifier.weight(1f)) {
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!isSelectionMode) {
-                    item { Text("Subjects (${uiState.subjects.size})", style = MaterialTheme.typography.titleMedium) }
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Subjects (${uiState.subjects.size})", style = MaterialTheme.typography.titleMedium)
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        "DBU Freshman Curriculum Preset",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        "Seed Natural & Social Science streams and common/program-specific courses for the active term.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = { viewModel.seedDbuFreshmanCurriculum(1) },
+                                            enabled = !uiState.isLoading,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Load Sem 1", maxLines = 1)
+                                        }
+                                        Button(
+                                            onClick = { viewModel.seedDbuFreshmanCurriculum(2) },
+                                            enabled = !uiState.isLoading,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Load Sem 2", maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                items(uiState.subjects) { subject ->
+                items(uiState.subjects, key = { it.id }) { subject ->
                     SelectableItem(
                         id = subject.id,
                         isSelectionMode = isSelectionMode,
@@ -73,11 +124,19 @@ fun SubjectsSection(uiState: ScheduleUiState, viewModel: ScheduleViewModel) {
                             Row(modifier = Modifier.padding(12.dp).fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(subject.name, style = MaterialTheme.typography.titleMedium)
-                                    Text("${subject.creditHours} credit hours",
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    val title = if (subject.code.isNotBlank()) "${subject.code} • ${subject.name}" else subject.name
+                                    Text(title, style = MaterialTheme.typography.titleMedium)
+                                    val scopeText = if (subject.targetStreams.isEmpty()) {
+                                        "Common (${subject.parentTrack.label})"
+                                    } else {
+                                        subject.targetStreams.joinToString(", ")
+                                    }
+                                    Text(
+                                        "${subject.creditHours} cr • Sem ${subject.semester} • $scopeText",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                     if (subject.description.isNotBlank())
                                         Text(subject.description, style = MaterialTheme.typography.bodySmall)
                                 }

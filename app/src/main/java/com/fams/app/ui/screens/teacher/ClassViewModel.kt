@@ -1,5 +1,6 @@
 package com.fams.app.ui.screens.teacher
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -102,12 +103,28 @@ class ClassViewModel(
         val entry = _state.value.entry ?: return
         val user = _state.value.currentUser ?: return
         viewModelScope.launch {
+            _state.value = _state.value.copy(isLoading = true)
+            var finalUrl = fileUrl
+            var finalType = "url"
+
+            if (fileUrl.startsWith("content://")) {
+                repo.uploadFile(Uri.parse(fileUrl), "materials").fold(
+                    onSuccess = { remoteUrl ->
+                        finalUrl = remoteUrl
+                    },
+                    onFailure = {
+                        _state.value = _state.value.copy(isLoading = false, errorMessage = "File upload failed: ${it.message}")
+                        return@launch
+                    }
+                )
+            }
+
             repo.addMaterial(Material(title = title, subjectId = entry.subjectId,
                 subjectName = entry.subjectName, sectionId = entry.sectionId,
                 uploadedBy = user.uid, uploaderName = user.fullName,
-                fileUrl = fileUrl, fileName = fileName)).fold(
-                onSuccess = { loadClass(entry) },
-                onFailure = { _state.value = _state.value.copy(errorMessage = it.message) }
+                fileUrl = finalUrl, fileName = fileName, attachmentType = finalType)).fold(
+                onSuccess = { _state.value = _state.value.copy(isLoading = false); loadClass(entry) },
+                onFailure = { _state.value = _state.value.copy(isLoading = false, errorMessage = it.message) }
             )
         }
     }

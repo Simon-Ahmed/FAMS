@@ -1,5 +1,6 @@
 package com.fams.app.ui.screens.teacher
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -9,9 +10,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fams.app.domain.model.AppNotification
 import com.fams.app.domain.model.ScheduleEntry
+import com.fams.app.ui.components.FamsStatCard
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -39,38 +42,77 @@ fun TeacherHomeScreen(
         // Stat cards
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TeacherStatCard(Modifier.weight(1f), Icons.Default.Today,
-                    "Today's Classes", state.todayClasses.size.toString(),
-                    MaterialTheme.colorScheme.primaryContainer)
-                TeacherStatCard(Modifier.weight(1f), Icons.Default.Assignment,
-                    "Pending Grading", pendingGrading.toString(),
-                    MaterialTheme.colorScheme.secondaryContainer)
+                FamsStatCard(
+                    Modifier
+                        .weight(1f)
+                        .clickable { viewModel.navigateToTab(1) },
+                    Icons.Default.Today,
+                    "Today's Classes",
+                    state.todayClasses.size.toString(),
+                    MaterialTheme.colorScheme.primaryContainer
+                )
+                FamsStatCard(
+                    Modifier
+                        .weight(1f)
+                        .clickable { viewModel.triggerQuickAction(2) },
+                    Icons.Default.Assignment,
+                    "Pending Grading",
+                    pendingGrading.toString(),
+                    MaterialTheme.colorScheme.secondaryContainer
+                )
             }
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TeacherStatCard(Modifier.weight(1f), Icons.Default.Quiz,
-                    "Active Quizzes", state.quizzes.count { it.isAvailable }.toString(),
-                    MaterialTheme.colorScheme.tertiaryContainer)
-                TeacherStatCard(Modifier.weight(1f), Icons.Default.Notifications,
-                    "Notifications", unreadNotifs.toString(),
-                    MaterialTheme.colorScheme.surfaceVariant)
+                FamsStatCard(
+                    Modifier
+                        .weight(1f)
+                        .clickable { viewModel.triggerQuickAction(3) },
+                    Icons.Default.Quiz,
+                    "Active Quizzes",
+                    state.quizzes.count { it.isAvailable }.toString(),
+                    MaterialTheme.colorScheme.tertiaryContainer
+                )
+                FamsStatCard(
+                    Modifier.weight(1f),
+                    Icons.Default.Notifications,
+                    "Notifications",
+                    unreadNotifs.toString(),
+                    MaterialTheme.colorScheme.surfaceVariant
+                )
             }
         }
 
         // Today's schedule
         item {
-            Text("Today's Classes", style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Today's Classes", style = MaterialTheme.typography.titleMedium)
+                if (state.schedule.isNotEmpty()) {
+                    TextButton(
+                        onClick = { viewModel.navigateToTab(1) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text("Full Schedule")
+                    }
+                }
+            }
         }
         if (state.todayClasses.isEmpty()) {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    Text("No classes today", modifier = Modifier.padding(16.dp),
+                    Text("No classes scheduled for today.", modifier = Modifier.padding(16.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         } else {
-            items(state.todayClasses) { entry ->
-                TodayClassCard(entry)
+            items(state.todayClasses, key = { it.id.ifBlank { "${it.day}_${it.startTime}_${it.sectionId}" } }) { entry ->
+                TodayClassCard(
+                    entry = entry,
+                    onClick = { viewModel.triggerQuickAction(0, entry.sectionId) }
+                )
             }
         }
 
@@ -79,38 +121,52 @@ fun TeacherHomeScreen(
             Text("Quick Actions", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QuickActionButton(Modifier.weight(1f), Icons.Default.HowToReg, "Attendance") {}
-                QuickActionButton(Modifier.weight(1f), Icons.Default.Upload, "Material") {}
-                QuickActionButton(Modifier.weight(1f), Icons.Default.Assignment, "Assignment") {}
-                QuickActionButton(Modifier.weight(1f), Icons.Default.Quiz, "Quiz") {}
+                QuickActionButton(Modifier.weight(1f), Icons.Default.HowToReg, "Attendance") {
+                    viewModel.triggerQuickAction(0)
+                }
+                QuickActionButton(Modifier.weight(1f), Icons.Default.Upload, "Material") {
+                    viewModel.triggerQuickAction(1)
+                }
+                QuickActionButton(Modifier.weight(1f), Icons.Default.Assignment, "Assignment") {
+                    viewModel.triggerQuickAction(2)
+                }
+                QuickActionButton(Modifier.weight(1f), Icons.Default.Quiz, "Quiz") {
+                    viewModel.triggerQuickAction(3)
+                }
             }
         }
 
         // Recent notifications
         item { Text("Recent Notifications", style = MaterialTheme.typography.titleMedium) }
-        items(state.notifications.take(5)) { notif ->
-            NotificationCard(notif, onMarkRead = { viewModel.markNotificationRead(notif.id) })
+        if (state.notifications.isEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Text(
+                        "You're all caught up. No recent notifications.",
+                        modifier = Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            items(state.notifications.take(5), key = { it.id }) { notif ->
+                NotificationCard(notif, onMarkRead = { viewModel.markNotificationRead(notif.id) })
+            }
         }
     }
 }
 
 @Composable
-fun TeacherStatCard(modifier: Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String, value: String, color: androidx.compose.ui.graphics.Color) {
-    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = color)) {
-        Column(modifier = Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(icon, null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(value, style = MaterialTheme.typography.titleLarge)
-            Text(label, style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-fun TodayClassCard(entry: ScheduleEntry) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+fun TodayClassCard(entry: ScheduleEntry, onClick: () -> Unit = {}) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
         Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier
@@ -138,7 +194,13 @@ fun QuickActionButton(modifier: Modifier, icon: androidx.compose.ui.graphics.vec
     OutlinedButton(onClick = onClick, modifier = modifier, contentPadding = PaddingValues(8.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, null, modifier = Modifier.size(20.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

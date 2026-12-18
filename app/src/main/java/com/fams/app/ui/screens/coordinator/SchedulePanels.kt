@@ -48,6 +48,40 @@ fun TeacherSubjectsPanel(uiState: ScheduleUiState, viewModel: ScheduleViewModel)
                         }
                     }
                 }
+                if (uiState.teacherSubjects.isEmpty()) {
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.PersonAdd,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(36.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    "No teacher assignments yet",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    "Tap + to assign teachers to subjects before generating a schedule.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
                 items(uiState.teacherSubjects) { ts ->
                     val teacher = teacherById[ts.teacherId]
                     val subject = subjectById[ts.subjectId]
@@ -136,10 +170,10 @@ fun AssignTeacherSubjectDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
-                if (selectedTeacherId.isNotBlank() && selectedSubjectId.isNotBlank())
-                    onConfirm(selectedTeacherId, selectedSubjectId)
-            }) { Text("Assign") }
+            Button(
+                onClick = { onConfirm(selectedTeacherId, selectedSubjectId) },
+                enabled = selectedTeacherId.isNotBlank() && selectedSubjectId.isNotBlank()
+            ) { Text("Assign") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
@@ -149,6 +183,17 @@ fun AssignTeacherSubjectDialog(
 
 @Composable
 fun GeneratePanel(uiState: ScheduleUiState, viewModel: ScheduleViewModel) {
+    var showDeletePublishedConfirm by remember { mutableStateOf(false) }
+
+    val missingPrereqs = buildList {
+        if (uiState.activeAcademicPeriod == null) add("Activate an academic term")
+        if (uiState.sections.isEmpty()) add("Add at least one section")
+        if (uiState.subjects.isEmpty()) add("Add at least one subject")
+        if (uiState.rooms.isEmpty()) add("Add at least one room")
+        if (uiState.timeSlots.isEmpty()) add("Add time slots")
+        if (uiState.teacherSubjects.isEmpty()) add("Assign teachers to subjects")
+    }
+    val canGenerate = missingPrereqs.isEmpty() && !uiState.isGenerating
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -181,11 +226,41 @@ fun GeneratePanel(uiState: ScheduleUiState, viewModel: ScheduleViewModel) {
             }
         }
 
+        if (missingPrereqs.isNotEmpty()) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            "Complete these before generating",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        missingPrereqs.forEach { item ->
+                            Text(
+                                "• $item",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Button(
                 onClick = { viewModel.generateSchedule() },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
-                enabled = !uiState.isGenerating
+                enabled = canGenerate
             ) {
                 if (uiState.isGenerating) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp),
@@ -218,25 +293,50 @@ fun GeneratePanel(uiState: ScheduleUiState, viewModel: ScheduleViewModel) {
 
         if (uiState.generatedEntries.isNotEmpty()) {
             item {
-                Text("Generated Schedule (${uiState.generatedEntries.size} sessions)",
-                    style = MaterialTheme.typography.titleMedium)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "Draft Schedule (${uiState.generatedEntries.size} sessions)",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    if (uiState.publishedEntries.isNotEmpty()) {
+                        Text(
+                            "Publishing will replace the current published schedule (${uiState.publishedEntries.size} sessions).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
             item {
                 WeeklyGridView(entries = uiState.generatedEntries)
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { viewModel.generateSchedule() },
-                        modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.Refresh, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Regenerate")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { viewModel.generateSchedule() },
+                            modifier = Modifier.weight(1f),
+                            enabled = !uiState.isGenerating
+                        ) {
+                            Icon(Icons.Default.Refresh, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Regenerate")
+                        }
+                        Button(
+                            onClick = { viewModel.publishSchedule() },
+                            modifier = Modifier.weight(1f),
+                            enabled = !uiState.isLoading
+                        ) {
+                            Icon(Icons.Default.Publish, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Publish")
+                        }
                     }
-                    Button(onClick = { viewModel.publishSchedule() },
-                        modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.Publish, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Publish")
+                    TextButton(
+                        onClick = { viewModel.discardGeneratedSchedule() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Discard Draft")
                     }
                 }
             }
@@ -254,7 +354,7 @@ fun GeneratePanel(uiState: ScheduleUiState, viewModel: ScheduleViewModel) {
             item {
                 Spacer(modifier = Modifier.height(12.dp))
                 Button(
-                    onClick = { viewModel.deletePublishedSchedule() },
+                    onClick = { showDeletePublishedConfirm = true },
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
@@ -264,6 +364,28 @@ fun GeneratePanel(uiState: ScheduleUiState, viewModel: ScheduleViewModel) {
                 }
             }
         }
+    }
+
+    if (showDeletePublishedConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeletePublishedConfirm = false },
+            title = { Text("Delete Published Schedule?") },
+            text = {
+                Text("This will remove the currently published timetable (${uiState.publishedEntries.size} sessions) for teachers and students.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deletePublishedSchedule()
+                        showDeletePublishedConfirm = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeletePublishedConfirm = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 

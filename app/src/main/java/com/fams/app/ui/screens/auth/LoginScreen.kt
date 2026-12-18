@@ -22,6 +22,8 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -30,7 +32,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.rememberAsyncImagePainter
+import com.fams.app.R
 import com.fams.app.domain.model.UserRole
+import com.fams.app.ui.i18n.LocalAppStrings
 
 @Composable
 fun LoginScreen(
@@ -39,7 +43,16 @@ fun LoginScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val focusManager = LocalFocusManager.current
+    val strings = LocalAppStrings.current
     var passwordVisible by remember { mutableStateOf(false) }
+
+    // Optimization: Use local state for text fields to prevent full-screen recomposition on every keystroke
+    var email by remember { mutableStateOf(uiState.email) }
+    var password by remember { mutableStateOf(uiState.password) }
+
+    // Sync local state if viewModel state changes externally (e.g. clear or reset)
+    LaunchedEffect(uiState.email) { if (uiState.email != email) email = uiState.email }
+    LaunchedEffect(uiState.password) { if (uiState.password != password) password = uiState.password }
 
     // Navigate when login succeeds
     LaunchedEffect(uiState.loginSuccess) {
@@ -58,14 +71,14 @@ fun LoginScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Dark gradient overlay
+        // Dark blue gradient overlay
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                             MaterialTheme.colorScheme.background.copy(alpha = 0.95f)
                         )
                     )
@@ -80,22 +93,32 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Spacer(modifier = Modifier.height(60.dp))
+            Spacer(modifier = Modifier.height(36.dp))
 
-            // App title
+            // FAMS Logo
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = androidx.compose.ui.graphics.Color.White,
+                shadowElevation = 6.dp
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.fams_logo),
+                    contentDescription = "FAMS Logo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(112.dp)
+                        .padding(8.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "FAMS",
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onPrimary
-            )
-            Text(
-                text = "Freshman Academic\nManagement System",
+                text = strings.appFullName,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f),
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(40.dp))
+            Spacer(modifier = Modifier.height(28.dp))
 
             // Login card
             Card(
@@ -111,16 +134,20 @@ fun LoginScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text(
-                        text = "Sign In",
+                        text = strings.signIn,
                         style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold
                     )
 
                     // Email field
                     OutlinedTextField(
-                        value = uiState.email,
-                        onValueChange = viewModel::onEmailChange,
-                        label = { Text("Email") },
+                        value = email,
+                        onValueChange = {
+                            email = it
+                            viewModel.onEmailChange(it)
+                        },
+                        label = { Text(strings.email) },
                         leadingIcon = {
                             Icon(Icons.Default.Email, contentDescription = null)
                         },
@@ -138,9 +165,12 @@ fun LoginScreen(
 
                     // Password field
                     OutlinedTextField(
-                        value = uiState.password,
-                        onValueChange = viewModel::onPasswordChange,
-                        label = { Text("Password") },
+                        value = password,
+                        onValueChange = {
+                            password = it
+                            viewModel.onPasswordChange(it)
+                        },
+                        label = { Text(strings.password) },
                         leadingIcon = {
                             Icon(Icons.Default.Lock, contentDescription = null)
                         },
@@ -206,28 +236,22 @@ fun LoginScreen(
                             )
                         } else {
                             Text(
-                                text = "Sign In",
+                                text = strings.signIn,
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
                     }
 
-                    TextButton(onClick = viewModel::onForgotPasswordClick,
-                        modifier = Modifier.fillMaxWidth()) {
+                    TextButton(
+                        onClick = viewModel::onForgotPasswordClick,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Text("Forgot password?", style = MaterialTheme.typography.bodyMedium)
                     }
-
-                    Text(
-                        text = "Contact your coordinator if you don't have an account.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(40.dp))
+            Spacer(modifier = Modifier.height(30.dp))
         }
     }
 
