@@ -1,5 +1,7 @@
 package com.fams.app.ui.screens.coordinator
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,6 +31,7 @@ fun StudentsTab(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     val selected = remember { mutableStateListOf<String>() }
     var sectionFilterExpanded by remember { mutableStateOf(false) }
+    var showBulkImport by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (isSelectionMode) {
@@ -40,10 +43,100 @@ fun StudentsTab(
                 onDeleteSelected = { showDeleteConfirm = true },
                 onExitSelection = { isSelectionMode = false; selected.clear() }
             )
+        } else {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 1.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Students (${viewModel.filteredStudents.size}/${uiState.students.size})",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        if (viewModel.filteredStudents.isNotEmpty()) {
+                            IconButton(
+                                onClick = { isSelectionMode = true },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Checklist,
+                                    contentDescription = "Select students",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = uiState.searchQuery,
+                        onValueChange = { viewModel.updateSearchQuery(it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Search name, email, or ID") },
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
+                        trailingIcon = {
+                            if (uiState.searchQuery.isNotBlank()) {
+                                IconButton(onClick = { viewModel.updateSearchQuery("") }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        }
+                    )
+                    ExposedDropdownMenuBox(
+                        expanded = sectionFilterExpanded,
+                        onExpandedChange = { sectionFilterExpanded = it }
+                    ) {
+                        val sectionFilterLabel = if (uiState.selectedSectionId == "All") {
+                            "All sections"
+                        } else {
+                            uiState.sections.find { it.id == uiState.selectedSectionId }?.name ?: "All sections"
+                        }
+                        OutlinedTextField(
+                            value = sectionFilterLabel,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Section") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(sectionFilterExpanded) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = sectionFilterExpanded,
+                            onDismissRequest = { sectionFilterExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("All sections") },
+                                onClick = {
+                                    viewModel.updateSelectedSection("All")
+                                    sectionFilterExpanded = false
+                                }
+                            )
+                            uiState.sections.forEach { section ->
+                                DropdownMenuItem(
+                                    text = { Text(section.name) },
+                                    onClick = {
+                                        viewModel.updateSelectedSection(section.id)
+                                        sectionFilterExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider()
         }
 
         Box(modifier = Modifier.weight(1f)) {
-            if (uiState.isLoading) {
+            if (uiState.isLoading && !uiState.isImporting) {
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
             } else {
                 LazyColumn(
@@ -53,82 +146,113 @@ fun StudentsTab(
                 ) {
                     item {
                         if (!isSelectionMode) {
-                            Text("Students (${viewModel.filteredStudents.size}/${uiState.students.size})",
-                                style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.height(8.dp))
-                            OutlinedTextField(
-                                value = uiState.searchQuery,
-                                onValueChange = { viewModel.updateSearchQuery(it) },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = { Text("Search students") },
-                                singleLine = true,
-                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
-                                trailingIcon = {
-                                    if (uiState.searchQuery.isNotBlank()) {
-                                        IconButton(onClick = { viewModel.updateSearchQuery("") }) {
-                                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { showBulkImport = !showBulkImport },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.UploadFile,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text("Bulk import from Excel", style = MaterialTheme.typography.labelLarge)
                                         }
-                                    }
-                                }
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            ExposedDropdownMenuBox(
-                                expanded = sectionFilterExpanded,
-                                onExpandedChange = { sectionFilterExpanded = it }
-                            ) {
-                                val sectionFilterLabel = if (uiState.selectedSectionId == "All") {
-                                    "All sections"
-                                } else {
-                                    uiState.sections.find { it.id == uiState.selectedSectionId }?.name ?: "All sections"
-                                }
-                                OutlinedTextField(
-                                    value = sectionFilterLabel,
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    label = { Text("Filter by section") },
-                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(sectionFilterExpanded) },
-                                    modifier = Modifier.fillMaxWidth().menuAnchor()
-                                )
-                                ExposedDropdownMenu(
-                                    expanded = sectionFilterExpanded,
-                                    onDismissRequest = { sectionFilterExpanded = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("All sections") },
-                                        onClick = {
-                                            viewModel.updateSelectedSection("All")
-                                            sectionFilterExpanded = false
-                                        }
-                                    )
-                                    uiState.sections.forEach { section ->
-                                        DropdownMenuItem(
-                                            text = { Text(section.name) },
-                                            onClick = {
-                                                viewModel.updateSelectedSection(section.id)
-                                                sectionFilterExpanded = false
-                                            }
+                                        Icon(
+                                            if (showBulkImport) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                            contentDescription = if (showBulkImport) "Hide import options" else "Show import options"
                                         )
+                                    }
+                                    AnimatedVisibility(visible = showBulkImport) {
+                                        Column(
+                                            modifier = Modifier.padding(top = 10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            BulkImportStudentsButton(uiState, viewModel)
+                                            ExcelFormatHint(isStudent = true)
+                                        }
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(8.dp))
-                            BulkImportStudentsButton(uiState, viewModel)
-                            Spacer(Modifier.height(4.dp))
-                            ExcelFormatHint(isStudent = true)
-                            Spacer(Modifier.height(8.dp))
                         }
                     }
                     if (viewModel.filteredStudents.isEmpty()) {
                         item {
-                            Text(
-                                "No students match the current search or section filter.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(16.dp)
+                            val hasFilter = uiState.searchQuery.isNotBlank() || uiState.selectedSectionId != "All"
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.PersonSearch,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(36.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        if (hasFilter) "No matching students" else "No students yet",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        if (hasFilter) "Try adjusting your search or section filter."
+                                        else "Add students individually or import from Excel.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (hasFilter) {
+                                        TextButton(onClick = {
+                                            viewModel.updateSearchQuery("")
+                                            viewModel.updateSelectedSection("All")
+                                        }) {
+                                            Text("Clear filters")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (!uiState.canProvisionStudents) {
+                        item {
+                            AcademicSetupRequiredCard(
+                                message = if (!uiState.academicStructureReady) {
+                                    "Create a term, add a stream and section, and add at least one course before adding students."
+                                } else if (!uiState.teacherAssignmentsReady) {
+                                    "Assign at least one teacher to every course from Schedule > Teachers before adding students."
+                                } else {
+                                    "${uiState.studentsNeedingSectionAssignment} existing " +
+                                        "active-term students need a valid section before adding more."
+                                },
+                                actionLabel = if (
+                                    uiState.academicStructureReady &&
+                                    uiState.teacherAssignmentsReady &&
+                                    uiState.studentsNeedingSectionAssignment > 0
+                                ) {
+                                    "Auto-assign to active-term sections"
+                                } else {
+                                    null
+                                },
+                                onAction = viewModel::autoAssignStudentsToSections,
+                                actionEnabled = !uiState.isLoading
                             )
                         }
                     }
-                    items(viewModel.filteredStudents) { student ->
+                    items(viewModel.filteredStudents, key = { it.uid }) { student ->
                         SelectableItem(
                             id = student.uid,
                             isSelectionMode = isSelectionMode,
@@ -151,7 +275,7 @@ fun StudentsTab(
                     }
                 }
             }
-            if (!isSelectionMode) {
+            if (!isSelectionMode && uiState.canProvisionStudents) {
                 FloatingActionButton(
                     onClick = { showAddDialog = true },
                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
@@ -202,7 +326,10 @@ fun StudentCard(
     var expanded by remember { mutableStateOf(false) }
     var showMoveDialog by remember { mutableStateOf(false) }
     val isClassRep = student.role == UserRole.CLASS_REP
-    val sectionName = sections.find { it.id == student.sectionId }?.name ?: "No section"
+    val studentSection = sections.find { it.id == student.sectionId }
+    val sectionName = studentSection?.let { section ->
+        listOf(section.streamName, section.name).filter { it.isNotBlank() }.joinToString(" - ")
+    } ?: "No section in active term"
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -215,7 +342,10 @@ fun StudentCard(
                         Text(student.fullName, style = MaterialTheme.typography.titleMedium)
                         if (isClassRep) { Badge { Text("Rep") } }
                     }
-                    Text(student.email, style = MaterialTheme.typography.bodySmall,
+                    val subtitle = listOf(student.email, student.studentId)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" • ")
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(sectionName, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary)
@@ -277,7 +407,7 @@ fun AddStudentDialog(
     var email by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var studentId by remember { mutableStateOf("") }
-    var selectedSectionId by remember { mutableStateOf("") }
+    var selectedSectionId by remember { mutableStateOf(sections.firstOrNull()?.id.orEmpty()) }
     var sectionExpanded by remember { mutableStateOf(false) }
 
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Add Student") },
@@ -294,8 +424,8 @@ fun AddStudentDialog(
                     label = { Text("Student ID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 ExposedDropdownMenuBox(expanded = sectionExpanded, onExpandedChange = { sectionExpanded = it }) {
                     OutlinedTextField(
-                        value = sections.find { it.id == selectedSectionId }?.name ?: "Select Section (optional)",
-                        onValueChange = {}, readOnly = true, label = { Text("Section") },
+                        value = sections.find { it.id == selectedSectionId }?.name ?: "Select Section",
+                        onValueChange = {}, readOnly = true, label = { Text("Required section") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(sectionExpanded) },
                         modifier = Modifier.fillMaxWidth().menuAnchor())
                     ExposedDropdownMenu(expanded = sectionExpanded, onDismissRequest = { sectionExpanded = false }) {
@@ -309,10 +439,51 @@ fun AddStudentDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { if (fullName.isNotBlank() && email.isNotBlank()) onConfirm(fullName, email, phone, studentId, selectedSectionId) }) { Text("Add") }
+            Button(
+                onClick = { onConfirm(fullName, email, phone, studentId, selectedSectionId) },
+                enabled = fullName.isNotBlank() && email.isNotBlank() &&
+                    selectedSectionId.isNotBlank()
+            ) { Text("Add") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+@Composable
+private fun AcademicSetupRequiredCard(
+    message: String,
+    actionLabel: String? = null,
+    onAction: () -> Unit = {},
+    actionEnabled: Boolean = true
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.Info, contentDescription = null)
+                Text(message, style = MaterialTheme.typography.bodySmall)
+            }
+            if (actionLabel != null) {
+                Button(
+                    onClick = onAction,
+                    enabled = actionEnabled,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(actionLabel)
+                }
+            }
+        }
+    }
 }
 
 @Composable
