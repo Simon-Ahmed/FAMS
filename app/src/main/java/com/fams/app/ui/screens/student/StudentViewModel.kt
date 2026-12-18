@@ -8,9 +8,11 @@ import com.fams.app.data.offline.NetworkMonitor
 import com.fams.app.data.offline.OfflineSessionStore
 import com.fams.app.data.repository.AcademicRepository
 import com.fams.app.data.repository.NotesRepository
+import com.fams.app.data.repository.PlacementRepository
 import com.fams.app.data.repository.TodoRepository
 import com.fams.app.data.repository.UniversityInfoRepository
 import com.fams.app.data.repository.AuthRepository
+import com.fams.app.data.repository.SectionRepository
 import com.fams.app.di.FirebaseModule
 import com.fams.app.domain.analytics.AcademicAnalytics
 import com.fams.app.domain.model.*
@@ -26,6 +28,10 @@ import java.util.*
 
 data class StudentUiState(
     val currentUser: User? = null,
+    val sectionName: String? = null,
+    val sectionNameError: String? = null,
+    val streamName: String? = null,
+    val streamNameError: String? = null,
     val schedule: List<ScheduleEntry> = emptyList(),
     val todayClasses: List<ScheduleEntry> = emptyList(),
     val materials: List<Material> = emptyList(),
@@ -45,7 +51,10 @@ data class StudentUiState(
     val uniInfo: List<com.fams.app.domain.model.UniversityInfo> = emptyList(),
     val activeQuiz: Quiz? = null,
     val quizSessions: List<QuizSession> = emptyList(),
+    val activePlacementCycle: PlacementCycle? = null,
+    val myPlacementApplication: PlacementApplication? = null,
     val isLoading: Boolean = false,
+    val uploadProgress: Float? = null,
     val isProfileSaving: Boolean = false,
     val errorMessage: String? = null,
     val successMessage: String? = null
@@ -53,12 +62,14 @@ data class StudentUiState(
 
 class StudentViewModel(
     private val repo: AcademicRepository = AcademicRepository(),
-    private val authRepo: AuthRepository = AuthRepository()
+    private val authRepo: AuthRepository = AuthRepository(),
+    private val sectionRepository: SectionRepository = SectionRepository()
 ) : ViewModel() {
 
     private val notesRepo = NotesRepository()
     private val todoRepo = TodoRepository()
     private val uniRepo = UniversityInfoRepository()
+    private val placementRepo = PlacementRepository()
 
     private val _state = MutableStateFlow(StudentUiState())
     val state: StateFlow<StudentUiState> = _state.asStateFlow()
@@ -81,6 +92,35 @@ class StudentViewModel(
         viewModelScope.launch {
             _state.value = _state.value.copy(isLoading = true)
             val schedule = repo.getScheduleForSection(user.sectionId).getOrElse { emptyList() }
+            val sectionNameResult = if (user.sectionId.isBlank()) {
+                Result.success(null)
+            } else {
+                sectionRepository.getSectionName(user.sectionId)
+            }
+            val scheduleSectionName = schedule.firstOrNull {
+                it.sectionName.isNotBlank() && it.sectionName != user.sectionId
+            }?.sectionName
+            val sectionName = sectionNameResult.getOrNull()
+                ?.takeIf { it.isNotBlank() && it != user.sectionId }
+                ?: scheduleSectionName
+            val sectionNameError = when {
+                sectionName != null || user.sectionId.isBlank() -> null
+                else -> sectionNameResult.exceptionOrNull()?.message
+                    ?: "Section record was not found."
+            }
+            val streamNameResult = sectionRepository.getStreamName(
+                user.sectionId,
+                user.streamId
+            )
+            val streamName = streamNameResult.getOrNull()
+            val streamNameError = if (
+                streamName == null &&
+                (user.streamId.isNotBlank() || user.sectionId.isNotBlank())
+            ) {
+                streamNameResult.exceptionOrNull()?.message ?: "Stream name unavailable."
+            } else {
+                null
+            }
             val today = schedule.filter { it.day.equals(todayName(), ignoreCase = true) }
             val materials = repo.getMaterialsForSection(user.sectionId).getOrElse { emptyList() }
             val assignments = repo.getAssignmentsForSection(user.sectionId).getOrElse { emptyList() }
@@ -94,6 +134,10 @@ class StudentViewModel(
             val notes = notesRepo.getNotes(user.uid).getOrElse { emptyList() }
             val todos = todoRepo.getTodos(user.uid).getOrElse { emptyList() }
             val uniInfo = uniRepo.getInfo().getOrElse { emptyList() }
+            val activeCycle = placementRepo.getActiveCycle().getOrNull()
+            val myPlacementApp = if (activeCycle != null) {
+                placementRepo.getStudentApplication(activeCycle.id, user.uid).getOrNull()
+            } else null
 
             // Load my submissions for each assignment
             val submissionsMap = mutableMapOf<String, Submission>()
@@ -143,13 +187,20 @@ class StudentViewModel(
             } else notifications
 
             _state.value = _state.value.copy(
+                sectionName = sectionName,
+                sectionNameError = sectionNameError,
+                streamName = streamName,
+                streamNameError = streamNameError,
                 schedule = schedule, todayClasses = today,
                 materials = materials, assignments = assignments,
                 mySubmissions = submissionsMap, grades = grades,
                 attendanceRecords = attendance, complaints = complaints,
                 announcements = announcements, notifications = finalNotifications,
                 quizzes = quizzes, quizSessions = quizSessions,
-                chatThreads = chatThreads, notes = notes, todos = todos, uniInfo = uniInfo, isLoading = false
+                chatThreads = chatThreads, notes = notes, todos = todos, uniInfo = uniInfo,
+                activePlacementCycle = activeCycle,
+                myPlacementApplication = myPlacementApp,
+                isLoading = false
             )
         }
     }
@@ -306,13 +357,15 @@ class StudentViewModel(
     ) {
         viewModelScope.launch {
             val user = _state.value.currentUser ?: return@launch
-            _state.value = _state.value.copy(isLoading = true)
+            _state.value = _state.value.copy(isLoading = true, uploadProgress = 0f)
 
             var finalFileUrl = fileUrl
             var finalAttachmentType = attachmentType
 
             if (attachmentType == "local" && fileUrl.startsWith("content://")) {
-                repo.uploadFile(Uri.parse(fileUrl), "submissions").fold(
+                repo.uploadFile(Uri.parse(fileUrl), "submissions") { progress ->
+                    _state.value = _state.value.copy(uploadProgress = progress)
+                }.fold(
                     onSuccess = { remoteUrl ->
                         finalFileUrl = remoteUrl
                         finalAttachmentType = "url"
@@ -320,6 +373,7 @@ class StudentViewModel(
                     onFailure = {
                         _state.value = _state.value.copy(
                             isLoading = false,
+                            uploadProgress = null,
                             errorMessage = "File upload failed: ${it.message}"
                         )
                         return@launch
@@ -341,12 +395,14 @@ class StudentViewModel(
                     loadAll(user)
                     _state.value = _state.value.copy(
                         isLoading = false,
+                        uploadProgress = null,
                         successMessage = "Assignment submitted successfully"
                     )
                 },
                 onFailure = {
                     _state.value = _state.value.copy(
                         isLoading = false,
+                        uploadProgress = null,
                         errorMessage = it.message
                     )
                 }
@@ -430,6 +486,45 @@ class StudentViewModel(
 
     fun clearMessages() {
         _state.value = _state.value.copy(errorMessage = null, successMessage = null)
+    }
+
+    fun submitPlacementChoices(rankedChoices: List<String>) {
+        val user = _state.value.currentUser ?: return
+        val cycle = _state.value.activePlacementCycle ?: return
+        val streamText = _state.value.streamName.orEmpty()
+        val track = when {
+            streamText.contains("Social", ignoreCase = true) ||
+                streamText.contains("Law", ignoreCase = true) -> AcademicTrack.SOCIAL_SCIENCE
+            else -> AcademicTrack.NATURAL_SCIENCE
+        }
+        val grades = _state.value.grades
+        val mark = if (grades.isNotEmpty()) grades.map { it.value }.average() else 0.0
+
+        viewModelScope.launch {
+            _state.value = _state.value.copy(isLoading = true)
+            val app = PlacementApplication(
+                cycleId = cycle.id,
+                studentId = user.uid,
+                studentName = user.fullName,
+                studentNumber = user.studentId,
+                parentTrack = track,
+                rankedChoices = rankedChoices,
+                academicMark = mark,
+                cocScore = _state.value.myPlacementApplication?.cocScore
+            )
+            placementRepo.submitApplication(app).fold(
+                onSuccess = { saved ->
+                    _state.value = _state.value.copy(
+                        isLoading = false,
+                        myPlacementApplication = saved,
+                        successMessage = "Placement choices submitted!"
+                    )
+                },
+                onFailure = {
+                    _state.value = _state.value.copy(isLoading = false, errorMessage = it.message)
+                }
+            )
+        }
     }
 
     fun updateProfile(fullName: String, phone: String) {

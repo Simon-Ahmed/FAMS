@@ -4,6 +4,7 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.fams.app.data.export.ReportExporter
@@ -40,9 +42,14 @@ import java.util.*
 // ── Home Screen ───────────────────────────────────────────────────────────────
 
 @Composable
-fun StudentHomeScreen(state: StudentUiState, viewModel: StudentViewModel) {
+fun StudentHomeScreen(
+    state: StudentUiState,
+    viewModel: StudentViewModel,
+    onNavigateToTab: (Int) -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var showPlacementWizard by remember { mutableStateOf(false) }
     val riskAlert = AcademicAnalytics.evaluateStudentRisk(
         grades = state.grades,
         attendance = state.attendanceRecords,
@@ -92,20 +99,115 @@ fun StudentHomeScreen(state: StudentUiState, viewModel: StudentViewModel) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        state.activePlacementCycle?.let { cycle ->
+            item {
+                StudentPlacementBanner(
+                    cycle = cycle,
+                    application = state.myPlacementApplication,
+                    onOpenWizard = { showPlacementWizard = true }
+                )
+            }
+        }
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FamsStatCard(Modifier.weight(1f), Icons.Default.Today, "Today's Classes",
-                    state.todayClasses.size.toString(), MaterialTheme.colorScheme.primaryContainer)
-                FamsStatCard(Modifier.weight(1f), Icons.Default.BarChart, "Attendance",
-                    "${attendanceRate.toInt()}%", MaterialTheme.colorScheme.secondaryContainer)
+                FamsStatCard(
+                    Modifier
+                        .weight(1f)
+                        .clickable { onNavigateToTab(1) },
+                    Icons.Default.Today,
+                    "Today's Classes",
+                    state.todayClasses.size.toString(),
+                    MaterialTheme.colorScheme.primaryContainer
+                )
+                FamsStatCard(
+                    Modifier
+                        .weight(1f)
+                        .clickable { onNavigateToTab(2) },
+                    Icons.Default.BarChart,
+                    "Attendance",
+                    "${attendanceRate.toInt()}%",
+                    MaterialTheme.colorScheme.secondaryContainer
+                )
             }
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FamsStatCard(Modifier.weight(1f), Icons.Default.Assignment, "Pending",
-                    upcoming.size.toString(), MaterialTheme.colorScheme.tertiaryContainer)
-                FamsStatCard(Modifier.weight(1f), Icons.Default.Grade, "GPA (4.0)",
+                FamsStatCard(
+                    Modifier
+                        .weight(1f)
+                        .clickable { onNavigateToTab(2) },
+                    Icons.Default.Assignment,
+                    "Pending",
+                    upcoming.size.toString(),
+                    MaterialTheme.colorScheme.tertiaryContainer
+                )
+                FamsStatCard(
+                    Modifier.weight(1f),
+                    Icons.Default.Grade,
+                    "GPA (4.0)",
                     riskAlert.gpa?.let { String.format("%.2f", it) } ?: "--",
-                    MaterialTheme.colorScheme.surfaceVariant)
+                    MaterialTheme.colorScheme.surfaceVariant
+                )
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Today's Classes", style = MaterialTheme.typography.titleMedium)
+                if (state.schedule.isNotEmpty()) {
+                    TextButton(
+                        onClick = { onNavigateToTab(1) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text("Full Schedule")
+                    }
+                }
+            }
+        }
+        if (state.todayClasses.isEmpty()) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "No classes scheduled for today.",
+                        modifier = Modifier.padding(16.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            items(state.todayClasses, key = { it.id.ifBlank { "${it.day}_${it.startTime}_${it.subjectId}" } }) { entry ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onNavigateToTab(1) }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .padding(12.dp)
+                            .fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(entry.subjectName, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "${entry.teacherName.ifBlank { "Teacher TBA" }} • ${entry.startTime}–${entry.endTime}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (entry.roomName.isNotBlank()) {
+                            Text(
+                                entry.roomName,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -331,6 +433,19 @@ fun StudentHomeScreen(state: StudentUiState, viewModel: StudentViewModel) {
                 }
             }
         }
+    }
+
+    if (showPlacementWizard && state.activePlacementCycle != null) {
+        StudentPlacementWizardDialog(
+            cycle = state.activePlacementCycle,
+            streamName = state.streamName,
+            existingApplication = state.myPlacementApplication,
+            onDismiss = { showPlacementWizard = false },
+            onSubmit = { choices ->
+                viewModel.submitPlacementChoices(choices)
+                showPlacementWizard = false
+            }
+        )
     }
 }
 
@@ -603,8 +718,29 @@ fun StudentAssignmentsTab(state: StudentUiState, viewModel: StudentViewModel, su
                     }
 
                     if (state.isLoading) {
-                        Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (state.uploadProgress != null) {
+                                LinearProgressIndicator(
+                                    progress = { state.uploadProgress ?: 0f },
+                                    modifier = Modifier.fillMaxWidth().height(8.dp),
+                                    strokeCap = StrokeCap.Round
+                                )
+                                Text(
+                                    text = "Uploading: ${(state.uploadProgress!! * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                CircularProgressIndicator()
+                                Text(
+                                    text = "Processing...",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
                         }
                     }
 
@@ -679,25 +815,64 @@ fun StudentQuizzesTab(state: StudentUiState, viewModel: StudentViewModel, subjec
 @Composable
 fun StudentGradesTab(state: StudentUiState, subjectId: String) {
     val grades = state.grades.filter { it.subjectId == subjectId }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Text("Grades", style = MaterialTheme.typography.titleMedium) }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Text("Assessments & Grades", style = MaterialTheme.typography.titleMedium) }
         if (grades.isEmpty()) item { Text("No grades recorded yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(grades) { grade ->
+        items(grades, key = { it.id.ifBlank { it.subjectId } }) { grade ->
             Card(modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.padding(16.dp).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column {
-                        Text(grade.subjectName, style = MaterialTheme.typography.titleSmall)
-                        Text(SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(grade.recordedAt)),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(grade.subjectName, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(grade.recordedAt)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                "${grade.value.toInt()}%",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                grade.letterGrade,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("${grade.value.toInt()}", style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.primary)
-                        Text(grade.letterGrade, style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary)
+
+                    if (grade.assessments.isNotEmpty()) {
+                        HorizontalDivider()
+                        Text(
+                            "Assessment Breakdown",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        grade.assessments.forEach { item ->
+                            val scoreText = if (item.score % 1.0 == 0.0) item.score.toInt().toString()
+                            else String.format(Locale.US, "%.1f", item.score)
+                            val maxText = if (item.maxScore % 1.0 == 0.0) item.maxScore.toInt().toString()
+                            else String.format(Locale.US, "%.1f", item.maxScore)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(item.name, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "$scoreText / $maxText",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                     }
                 }
             }
