@@ -50,9 +50,18 @@ fun TeacherScheduleScreen(state: TeacherUiState, viewModel: TeacherViewModel) {
         )
     }
     val dayEntries = remember(state.schedule, selectedDay) {
-        state.schedule
-            .filter { it.day.equals(selectedDay, ignoreCase = true) }
-            .sortedBy { it.startTime }
+        if (selectedDay == "All") {
+            state.schedule.sortedWith(
+                compareBy<ScheduleEntry>(
+                    { entry -> scheduleDays.indexOfFirst { it.equals(entry.day, ignoreCase = true) }.let { if (it >= 0) it else Int.MAX_VALUE } },
+                    { it.startTime }
+                )
+            )
+        } else {
+            state.schedule
+                .filter { it.day.equals(selectedDay, ignoreCase = true) }
+                .sortedBy { it.startTime }
+        }
     }
     val sectionCount = remember(state.schedule) {
         state.schedule.map { it.sectionId }.distinct().size
@@ -72,6 +81,29 @@ fun TeacherScheduleScreen(state: TeacherUiState, viewModel: TeacherViewModel) {
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (availableDays.size > 1) {
+                FilterChip(
+                    selected = selectedDay == "All",
+                    onClick = { selectedDay = "All" },
+                    label = {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                "All",
+                                fontWeight = if (selectedDay == "All") FontWeight.Bold else FontWeight.Medium
+                            )
+                            Text(
+                                "${state.schedule.size} classes",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                )
+            }
             availableDays.forEach { day ->
                 val count = state.schedule.count {
                     it.day.equals(day, ignoreCase = true)
@@ -167,13 +199,42 @@ fun TeacherScheduleScreen(state: TeacherUiState, viewModel: TeacherViewModel) {
                     }
                 }
 
-                itemsIndexed(dayEntries) { index, entry ->
-                    ScheduleEntryDetailCard(
-                        entry = entry,
-                        isToday = selectedDay.equals(today, ignoreCase = true),
-                        isFirst = index == 0,
-                        isLast = index == dayEntries.lastIndex
-                    )
+                if (selectedDay == "All") {
+                    val grouped = dayEntries.groupBy { it.day }
+                    grouped.forEach { (day, entriesForDay) ->
+                        item(key = "header_$day") {
+                            Text(
+                                "$day (${entriesForDay.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                        itemsIndexed(
+                            entriesForDay,
+                            key = { idx, e -> e.id.ifBlank { "${day}_${e.startTime}_${e.sectionId}_$idx" } }
+                        ) { index, entry ->
+                            ScheduleEntryDetailCard(
+                                entry = entry,
+                                isToday = day.equals(today, ignoreCase = true),
+                                isFirst = index == 0,
+                                isLast = index == entriesForDay.lastIndex
+                            )
+                        }
+                    }
+                } else {
+                    itemsIndexed(
+                        dayEntries,
+                        key = { idx, e -> e.id.ifBlank { "${selectedDay}_${e.startTime}_${e.sectionId}_$idx" } }
+                    ) { index, entry ->
+                        ScheduleEntryDetailCard(
+                            entry = entry,
+                            isToday = selectedDay.equals(today, ignoreCase = true),
+                            isFirst = index == 0,
+                            isLast = index == dayEntries.lastIndex
+                        )
+                    }
                 }
 
                 item { Spacer(Modifier.height(8.dp)) }

@@ -2,8 +2,6 @@ package com.fams.app.ui.screens.coordinator
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -17,25 +15,43 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.fams.app.domain.model.ScheduleEntry
 
+private val WEEKDAY_ORDER = listOf(
+    "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"
+)
+
 @Composable
 fun WeeklyGridView(
     entries: List<ScheduleEntry>,
     modifier: Modifier = Modifier
 ) {
-    val days = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")
+    val days = remember(entries) {
+        val base = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")
+        val extra = entries.map { it.day }.distinct()
+            .filter { d -> base.none { it.equals(d, ignoreCase = true) } }
+        (base + extra).sortedBy { d ->
+            val idx = WEEKDAY_ORDER.indexOfFirst { it.equals(d, ignoreCase = true) }
+            if (idx >= 0) idx else Int.MAX_VALUE
+        }
+    }
     val sections = remember(entries) {
         entries.map { it.sectionName }.distinct().sorted()
     }
     var selectedSection by remember(entries) { mutableStateOf("All") }
-    var selectedDay by remember(entries) { mutableStateOf(days.first()) }
+    var selectedDay by remember(entries) { mutableStateOf("All") }
 
     val filteredEntries = remember(entries, selectedSection, selectedDay) {
         entries
             .filter {
                 (selectedSection == "All" || it.sectionName == selectedSection) &&
-                    it.day.equals(selectedDay, ignoreCase = true)
+                    (selectedDay == "All" || it.day.equals(selectedDay, ignoreCase = true))
             }
-            .sortedBy { it.startTime }
+            .sortedWith(
+                compareBy<ScheduleEntry>(
+                    { d -> WEEKDAY_ORDER.indexOfFirst { it.equals(d.day, ignoreCase = true) }.let { if (it >= 0) it else Int.MAX_VALUE } },
+                    { it.startTime },
+                    { it.sectionName }
+                )
+            )
     }
 
     if (entries.isEmpty()) {
@@ -75,6 +91,14 @@ fun WeeklyGridView(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            val allCount = entries.count {
+                selectedSection == "All" || it.sectionName == selectedSection
+            }
+            ScheduleFilterChip(
+                label = "All days · $allCount",
+                selected = selectedDay == "All",
+                onClick = { selectedDay = "All" }
+            )
             days.forEach { day ->
                 val count = entries.count {
                     (selectedSection == "All" || it.sectionName == selectedSection) &&
@@ -90,16 +114,32 @@ fun WeeklyGridView(
 
         if (filteredEntries.isEmpty()) {
             SchedulePreviewEmptyState(
-                title = "No classes on $selectedDay",
+                title = if (selectedDay == "All") "No classes found" else "No classes on $selectedDay",
                 message = "Try another day or section."
             )
         } else {
-            LazyColumn(
-                modifier = Modifier.heightIn(max = 420.dp),
+            Column(
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(filteredEntries, key = { it.id.ifBlank { "${it.day}_${it.startTime}_${it.subjectId}_${it.sectionId}" } }) { entry ->
-                    SchedulePreviewCard(entry)
+                if (selectedDay == "All") {
+                    val grouped = filteredEntries.groupBy { it.day }
+                    grouped.forEach { (day, dayEntries) ->
+                        Text(
+                            "$day (${dayEntries.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                        dayEntries.forEach { entry ->
+                            SchedulePreviewCard(entry)
+                        }
+                    }
+                } else {
+                    filteredEntries.forEach { entry ->
+                        SchedulePreviewCard(entry)
+                    }
                 }
             }
         }

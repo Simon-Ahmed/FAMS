@@ -54,9 +54,18 @@ fun AcademicScheduleScreen(
         )
     }
     val dayEntries = remember(schedule, selectedDay) {
-        schedule
-            .filter { it.day.equals(selectedDay, ignoreCase = true) }
-            .sortedBy { it.startTime }
+        if (selectedDay == "All") {
+            schedule.sortedWith(
+                compareBy<ScheduleEntry>(
+                    { entry -> scheduleDays.indexOfFirst { it.equals(entry.day, ignoreCase = true) }.let { if (it >= 0) it else Int.MAX_VALUE } },
+                    { it.startTime }
+                )
+            )
+        } else {
+            schedule
+                .filter { it.day.equals(selectedDay, ignoreCase = true) }
+                .sortedBy { it.startTime }
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -73,6 +82,29 @@ fun AcademicScheduleScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (availableDays.size > 1) {
+                FilterChip(
+                    selected = selectedDay == "All",
+                    onClick = { selectedDay = "All" },
+                    label = {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                "All",
+                                fontWeight = if (selectedDay == "All") FontWeight.Bold else FontWeight.Medium
+                            )
+                            Text(
+                                "${schedule.size} classes",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                )
+            }
             availableDays.forEach { day ->
                 val count = schedule.count { it.day.equals(day, ignoreCase = true) }
                 val isToday = day.equals(today, ignoreCase = true)
@@ -164,13 +196,42 @@ fun AcademicScheduleScreen(
                         }
                     }
 
-                    itemsIndexed(dayEntries) { index, entry ->
-                        ScheduleTimelineCard(
-                            entry = entry,
-                            isToday = selectedDay.equals(today, ignoreCase = true),
-                            isFirst = index == 0,
-                            isLast = index == dayEntries.lastIndex
-                        )
+                    if (selectedDay == "All") {
+                        val grouped = dayEntries.groupBy { it.day }
+                        grouped.forEach { (day, entriesForDay) ->
+                            item(key = "header_$day") {
+                                Text(
+                                    "$day (${entriesForDay.size})",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                            itemsIndexed(
+                                entriesForDay,
+                                key = { idx, e -> e.id.ifBlank { "${day}_${e.startTime}_${e.subjectId}_$idx" } }
+                            ) { index, entry ->
+                                ScheduleTimelineCard(
+                                    entry = entry,
+                                    isToday = day.equals(today, ignoreCase = true),
+                                    isFirst = index == 0,
+                                    isLast = index == entriesForDay.lastIndex
+                                )
+                            }
+                        }
+                    } else {
+                        itemsIndexed(
+                            dayEntries,
+                            key = { idx, e -> e.id.ifBlank { "${selectedDay}_${e.startTime}_${e.subjectId}_$idx" } }
+                        ) { index, entry ->
+                            ScheduleTimelineCard(
+                                entry = entry,
+                                isToday = selectedDay.equals(today, ignoreCase = true),
+                                isFirst = index == 0,
+                                isLast = index == dayEntries.lastIndex
+                            )
+                        }
                     }
 
                     item { Spacer(Modifier.height(8.dp)) }

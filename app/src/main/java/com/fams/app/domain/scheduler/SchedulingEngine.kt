@@ -24,6 +24,7 @@ data class SchedulingInput(
     val timeSlots: List<TimeSlot>,
     val teacherSubjects: List<TeacherSubject>,
     val unavailabilities: List<TeacherUnavailability>,
+    val streams: List<AcademicStream> = emptyList(),
     val maxClassesPerDay: Int = 4,
     val maxConsecutivePerTeacher: Int = 3,
     val maxTeacherCreditHoursPerWeek: Int = 12
@@ -51,6 +52,7 @@ object SchedulingEngine {
 
         // Build lookup maps
         val subjectTeachers = buildSubjectTeacherMap(input)
+        val streamById = input.streams.associateBy { it.id }
         val unavailableSet = input.unavailabilities
             .map { "${it.teacherId}_${it.timeSlotId}" }.toSet()
 
@@ -62,9 +64,11 @@ object SchedulingEngine {
             }
         )
 
-        // For each section, schedule all required subject sessions
+        // For each section, schedule only subjects applicable to its stream
         for (section in input.sections.sortedBy { it.name }) {
-            for (subject in input.subjects) {
+            val sectionStream = streamById[section.streamId]
+            val sectionSubjects = input.subjects.filter { it.appliesTo(section, sectionStream) }
+            for (subject in sectionSubjects) {
                 val sessionsNeeded = subject.creditHours
                 var sessionsScheduled = 0
 
@@ -115,7 +119,11 @@ object SchedulingEngine {
                         teacherId = teacher.uid,
                         roomId = room.id,
                         timeSlotId = slot.id,
-                        sectionName = section.name,
+                        sectionName = if (section.streamName.isBlank()) {
+                            section.name
+                        } else {
+                            "${section.streamName} - ${section.name}"
+                        },
                         subjectName = subject.name,
                         teacherName = teacher.fullName,
                         roomName = room.name,
