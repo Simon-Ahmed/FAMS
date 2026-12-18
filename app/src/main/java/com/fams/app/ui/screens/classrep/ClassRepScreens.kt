@@ -1,5 +1,6 @@
 package com.fams.app.ui.screens.classrep
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,7 +24,11 @@ import java.util.*
 // ── Home Screen ───────────────────────────────────────────────────────────────
 
 @Composable
-fun ClassRepHomeScreen(state: ClassRepUiState, viewModel: ClassRepViewModel) {
+fun ClassRepHomeScreen(
+    state: ClassRepUiState,
+    viewModel: ClassRepViewModel,
+    onNavigateToTab: (Int) -> Unit = {}
+) {
     val presentCount = state.attendanceRecords.count { it.status == AttendanceStatus.PRESENT }
     val myAttendanceRate = if (state.attendanceRecords.isEmpty()) 0
     else ((presentCount.toFloat() / state.attendanceRecords.size) * 100f).toInt()
@@ -39,21 +44,65 @@ fun ClassRepHomeScreen(state: ClassRepUiState, viewModel: ClassRepViewModel) {
 
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FamsStatCard(Modifier.weight(1f), Icons.Default.Today, "Today's Classes",
-                    state.todayClasses.size.toString(), MaterialTheme.colorScheme.primaryContainer)
-                FamsStatCard(Modifier.weight(1f), Icons.Default.BarChart, "My Attendance",
-                    "$myAttendanceRate%", MaterialTheme.colorScheme.secondaryContainer)
+                FamsStatCard(
+                    Modifier
+                        .weight(1f)
+                        .clickable { onNavigateToTab(1) },
+                    Icons.Default.Today,
+                    "Today's Classes",
+                    state.todayClasses.size.toString(),
+                    MaterialTheme.colorScheme.primaryContainer
+                )
+                FamsStatCard(
+                    Modifier
+                        .weight(1f)
+                        .clickable { onNavigateToTab(2) },
+                    Icons.Default.BarChart,
+                    "My Attendance",
+                    "$myAttendanceRate%",
+                    MaterialTheme.colorScheme.secondaryContainer
+                )
             }
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FamsStatCard(Modifier.weight(1f), Icons.Default.Assignment, "Assignments",
-                    state.assignments.size.toString(), MaterialTheme.colorScheme.tertiaryContainer)
-                FamsStatCard(Modifier.weight(1f), Icons.Default.Campaign, "Announcements",
-                    state.announcements.size.toString(), MaterialTheme.colorScheme.surfaceVariant)
+                FamsStatCard(
+                    Modifier
+                        .weight(1f)
+                        .clickable { onNavigateToTab(2) },
+                    Icons.Default.Assignment,
+                    "Assignments",
+                    state.assignments.size.toString(),
+                    MaterialTheme.colorScheme.tertiaryContainer
+                )
+                FamsStatCard(
+                    Modifier
+                        .weight(1f)
+                        .clickable { onNavigateToTab(3) },
+                    Icons.Default.Campaign,
+                    "Announcements",
+                    state.announcements.size.toString(),
+                    MaterialTheme.colorScheme.surfaceVariant
+                )
             }
         }
 
-        item { Text("Today's Classes", style = MaterialTheme.typography.titleMedium) }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Today's Classes", style = MaterialTheme.typography.titleMedium)
+                if (state.schedule.isNotEmpty()) {
+                    TextButton(
+                        onClick = { onNavigateToTab(1) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text("Full Schedule")
+                    }
+                }
+            }
+        }
         if (state.todayClasses.isEmpty()) {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
@@ -65,8 +114,12 @@ fun ClassRepHomeScreen(state: ClassRepUiState, viewModel: ClassRepViewModel) {
                 }
             }
         }
-        items(state.todayClasses) { entry ->
-            Card(modifier = Modifier.fillMaxWidth()) {
+        items(state.todayClasses, key = { it.id.ifBlank { "${it.day}_${it.startTime}_${it.subjectId}" } }) { entry ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onNavigateToTab(1) }
+            ) {
                 Row(modifier = Modifier.padding(12.dp).fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
@@ -85,15 +138,51 @@ fun ClassRepHomeScreen(state: ClassRepUiState, viewModel: ClassRepViewModel) {
             }
         }
 
-        item { Text("Announcements", style = MaterialTheme.typography.titleMedium) }
-        items(state.announcements.take(3)) { ann ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(ann.title, style = MaterialTheme.typography.titleSmall)
-                    Text(ann.body, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                    Text("— ${ann.authorName}", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary)
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Announcements", style = MaterialTheme.typography.titleMedium)
+                if (state.announcements.isNotEmpty()) {
+                    TextButton(
+                        onClick = { onNavigateToTab(3) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text("View All")
+                    }
+                }
+            }
+        }
+        if (state.announcements.isEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Text(
+                        "No announcements posted yet.",
+                        modifier = Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            items(state.announcements.take(3), key = { it.id }) { ann ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onNavigateToTab(3) }
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(ann.title, style = MaterialTheme.typography.titleSmall)
+                        Text(ann.body, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                        Text("— ${ann.authorName}", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         }

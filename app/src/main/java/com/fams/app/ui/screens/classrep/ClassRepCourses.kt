@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.fams.app.domain.model.*
@@ -140,7 +141,12 @@ fun ClassRepAssignmentsTab(state: ClassRepUiState, viewModel: ClassRepViewModel,
                             isPast -> AssistChip(onClick = {}, label = { Text("Missed") },
                                 colors = AssistChipDefaults.assistChipColors(
                                     containerColor = MaterialTheme.colorScheme.errorContainer))
-                            else -> Button(onClick = { showSubmitDialog = a }, modifier = Modifier.fillMaxWidth()) { Text("Submit") }
+                            else -> Button(
+                                onClick = { showSubmitDialog = a },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                            ) {
+                                Text("Submit")
+                            }
                         }
                     }
                     if (a.description.isNotBlank())
@@ -177,6 +183,13 @@ fun ClassRepAssignmentsTab(state: ClassRepUiState, viewModel: ClassRepViewModel,
     }
 
     showSubmitDialog?.let { a ->
+        // Auto-dismiss dialog when upload succeeds
+        LaunchedEffect(state.successMessage) {
+            if (state.successMessage == "Submitted successfully") {
+                showSubmitDialog = null
+            }
+        }
+
         var text by remember { mutableStateOf("") }
         var attachmentType by remember { mutableStateOf("url") } // "url" or "local"
         var webUrl by remember { mutableStateOf("") }
@@ -274,6 +287,33 @@ fun ClassRepAssignmentsTab(state: ClassRepUiState, viewModel: ClassRepViewModel,
                         }
                     }
 
+                    if (state.isLoading) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (state.uploadProgress != null) {
+                                LinearProgressIndicator(
+                                    progress = { state.uploadProgress ?: 0f },
+                                    modifier = Modifier.fillMaxWidth().height(8.dp),
+                                    strokeCap = StrokeCap.Round
+                                )
+                                Text(
+                                    text = "Uploading: ${(state.uploadProgress!! * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                CircularProgressIndicator()
+                                Text(
+                                    text = "Processing...",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+
                     if (errorMessage != null) {
                         Text(
                             text = errorMessage!!,
@@ -285,6 +325,7 @@ fun ClassRepAssignmentsTab(state: ClassRepUiState, viewModel: ClassRepViewModel,
             },
             confirmButton = {
                 Button(
+                    enabled = !state.isLoading,
                     onClick = {
                         val fileUrl: String
                         val fileName: String
@@ -306,7 +347,6 @@ fun ClassRepAssignmentsTab(state: ClassRepUiState, viewModel: ClassRepViewModel,
                         }
 
                         viewModel.submitAssignment(a.id, text, fileUrl, fileName, attachmentType)
-                        showSubmitDialog = null
                     }
                 ) {
                     Text("Submit")
@@ -345,25 +385,64 @@ fun ClassRepQuizzesTab(state: ClassRepUiState, viewModel: ClassRepViewModel, sub
 @Composable
 fun ClassRepGradesTab(state: ClassRepUiState, subjectId: String) {
     val grades = state.grades.filter { it.subjectId == subjectId }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Text("Grades", style = MaterialTheme.typography.titleMedium) }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Text("Assessments & Grades", style = MaterialTheme.typography.titleMedium) }
         if (grades.isEmpty()) item { Text("No grades recorded yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(grades) { grade ->
+        items(grades, key = { it.id.ifBlank { it.subjectId } }) { grade ->
             Card(modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.padding(16.dp).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column {
-                        Text(grade.subjectName, style = MaterialTheme.typography.titleSmall)
-                        Text(SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(grade.recordedAt)),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(grade.subjectName, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(grade.recordedAt)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                "${grade.value.toInt()}%",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                grade.letterGrade,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("${grade.value.toInt()}", style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.primary)
-                        Text(grade.letterGrade, style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary)
+
+                    if (grade.assessments.isNotEmpty()) {
+                        HorizontalDivider()
+                        Text(
+                            "Assessment Breakdown",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        grade.assessments.forEach { item ->
+                            val scoreText = if (item.score % 1.0 == 0.0) item.score.toInt().toString()
+                            else String.format(Locale.US, "%.1f", item.score)
+                            val maxText = if (item.maxScore % 1.0 == 0.0) item.maxScore.toInt().toString()
+                            else String.format(Locale.US, "%.1f", item.maxScore)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(item.name, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "$scoreText / $maxText",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -1,5 +1,6 @@
 package com.fams.app.ui.screens.classrep
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -7,6 +8,7 @@ import com.fams.app.data.offline.NetworkMonitor
 import com.fams.app.data.offline.OfflineSessionStore
 import com.fams.app.data.repository.AcademicRepository
 import com.fams.app.data.repository.AuthRepository
+import com.fams.app.data.repository.SectionRepository
 import com.fams.app.di.FirebaseModule
 import com.fams.app.domain.model.*
 import com.google.firebase.firestore.FieldValue
@@ -23,6 +25,10 @@ import java.util.*
 
 data class ClassRepUiState(
     val currentUser: User? = null,
+    val sectionName: String? = null,
+    val sectionNameError: String? = null,
+    val streamName: String? = null,
+    val streamNameError: String? = null,
     val schedule: List<ScheduleEntry> = emptyList(),
     val todayClasses: List<ScheduleEntry> = emptyList(),
     val announcements: List<Announcement> = emptyList(),
@@ -38,6 +44,7 @@ data class ClassRepUiState(
     val attendanceRecords: List<AttendanceRecord> = emptyList(),
     val activeQuiz: Quiz? = null,
     val isLoading: Boolean = false,
+    val uploadProgress: Float? = null,
     val isProfileSaving: Boolean = false,
     val errorMessage: String? = null,
     val successMessage: String? = null
@@ -45,7 +52,8 @@ data class ClassRepUiState(
 
 class ClassRepViewModel(
     private val repo: AcademicRepository = AcademicRepository(),
-    private val authRepo: AuthRepository = AuthRepository()
+    private val authRepo: AuthRepository = AuthRepository(),
+    private val sectionRepository: SectionRepository = SectionRepository()
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ClassRepUiState())
@@ -69,6 +77,35 @@ class ClassRepViewModel(
         viewModelScope.launch {
             _state.value = _state.value.copy(isLoading = true)
             val schedule = repo.getScheduleForSection(user.sectionId).getOrElse { emptyList() }
+            val sectionNameResult = if (user.sectionId.isBlank()) {
+                Result.success(null)
+            } else {
+                sectionRepository.getSectionName(user.sectionId)
+            }
+            val scheduleSectionName = schedule.firstOrNull {
+                it.sectionName.isNotBlank() && it.sectionName != user.sectionId
+            }?.sectionName
+            val sectionName = sectionNameResult.getOrNull()
+                ?.takeIf { it.isNotBlank() && it != user.sectionId }
+                ?: scheduleSectionName
+            val sectionNameError = when {
+                sectionName != null || user.sectionId.isBlank() -> null
+                else -> sectionNameResult.exceptionOrNull()?.message
+                    ?: "Section record was not found."
+            }
+            val streamNameResult = sectionRepository.getStreamName(
+                user.sectionId,
+                user.streamId
+            )
+            val streamName = streamNameResult.getOrNull()
+            val streamNameError = if (
+                streamName == null &&
+                (user.streamId.isNotBlank() || user.sectionId.isNotBlank())
+            ) {
+                streamNameResult.exceptionOrNull()?.message ?: "Stream name unavailable."
+            } else {
+                null
+            }
             val today = schedule.filter { it.day.equals(todayName(), ignoreCase = true) }
             val announcements = repo.getAnnouncements(user.uid, "class_rep", user.sectionId).getOrElse { emptyList() }
             val notifications = repo.getNotifications(user.uid).getOrElse { emptyList() }
@@ -83,6 +120,10 @@ class ClassRepViewModel(
                 repo.getStudentSubmission(a.id, user.uid).getOrNull()?.let { submissionsMap[a.id] = it }
             }
             _state.value = _state.value.copy(
+                sectionName = sectionName,
+                sectionNameError = sectionNameError,
+                streamName = streamName,
+                streamNameError = streamNameError,
                 schedule = schedule, todayClasses = today,
                 announcements = announcements,
                 notifications = notifications, chatThreads = chatThreads,
@@ -172,18 +213,55 @@ class ClassRepViewModel(
     ) {
         viewModelScope.launch {
             val user = _state.value.currentUser ?: return@launch
+            _state.value = _state.value.copy(isLoading = true, uploadProgress = 0f)
+
+            var finalFileUrl = fileUrl
+            var finalAttachmentType = attachmentType
+
+            if (attachmentType == "local" && fileUrl.startsWith("content://")) {
+                repo.uploadFile(Uri.parse(fileUrl), "submissions") { progress ->
+                    _state.value = _state.value.copy(uploadProgress = progress)
+                }.fold(
+                    onSuccess = { remoteUrl ->
+                        finalFileUrl = remoteUrl
+                        finalAttachmentType = "url"
+                    },
+                    onFailure = {
+                        _state.value = _state.value.copy(
+                            isLoading = false,
+                            uploadProgress = null,
+                            errorMessage = "File upload failed: ${it.message}"
+                        )
+                        return@launch
+                    }
+                )
+            }
+
             val sub = Submission(
                 assignmentId = assignmentId,
                 studentId = user.uid,
                 studentName = user.fullName,
                 textResponse = textResponse,
-                fileUrl = fileUrl,
+                fileUrl = finalFileUrl,
                 fileName = fileName,
-                attachmentType = attachmentType
+                attachmentType = finalAttachmentType
             )
             repo.submitAssignment(sub).fold(
-                onSuccess = { loadAll(user); _state.value = _state.value.copy(successMessage = "Submitted successfully") },
-                onFailure = { _state.value = _state.value.copy(errorMessage = it.message) }
+                onSuccess = {
+                    loadAll(user)
+                    _state.value = _state.value.copy(
+                        isLoading = false,
+                        uploadProgress = null,
+                        successMessage = "Submitted successfully"
+                    )
+                },
+                onFailure = {
+                    _state.value = _state.value.copy(
+                        isLoading = false,
+                        uploadProgress = null,
+                        errorMessage = it.message
+                    )
+                }
             )
         }
     }
