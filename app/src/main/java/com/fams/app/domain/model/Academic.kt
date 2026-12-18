@@ -151,6 +151,27 @@ data class QuizSession(
 
 // ── Grades ────────────────────────────────────────────────────────────────────
 
+data class AssessmentItem(
+    val name: String = "",
+    val score: Double = 0.0,
+    val maxScore: Double = 100.0
+)
+
+data class AssessmentTemplateItem(
+    val name: String = "",
+    val maxScore: Double = 100.0
+)
+
+data class SectionAssessmentScheme(
+    val id: String = "",
+    val sectionId: String = "",
+    val subjectId: String = "",
+    val subjectName: String = "",
+    val teacherId: String = "",
+    val items: List<AssessmentTemplateItem> = emptyList(),
+    val updatedAt: Long = 0L
+)
+
 data class Grade(
     val id: String = "",
     val studentId: String = "",
@@ -160,7 +181,8 @@ data class Grade(
     val teacherId: String = "",
     val value: Double = 0.0,
     val letterGrade: String = "",
-    val recordedAt: Long = 0L
+    val recordedAt: Long = 0L,
+    val assessments: List<AssessmentItem> = emptyList()
 )
 
 // ── Complaints ────────────────────────────────────────────────────────────────
@@ -203,7 +225,8 @@ data class Announcement(
     val body: String = "",
     val authorId: String = "",
     val authorName: String = "",
-    val targetRole: String = "all",   // "all", "student", "teacher", sectionId
+    val targetRole: String = "all",   // "all", a role, a legacy sectionId, or "sections"
+    val targetSections: List<String> = emptyList(),
     val createdAt: Long = 0L,
     val replies: List<AnnouncementReply> = emptyList()
 )

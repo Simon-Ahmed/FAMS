@@ -7,7 +7,9 @@ import com.cloudinary.android.callback.UploadCallback
 import com.fams.app.data.offline.NetworkMonitor
 import com.fams.app.di.FirebaseModule
 import com.fams.app.domain.model.*
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SetOptions
@@ -37,15 +39,38 @@ class AcademicRepository(
         get(Source.CACHE).await()
     }
 
+    private suspend fun DocumentReference.getCacheAware() = try {
+        get(cacheSource()).await()
+    } catch (_: Exception) {
+        get(Source.CACHE).await()
+    }
+
+    private suspend fun latestPublishedSchedule(): DocumentSnapshot? {
+        val periodConfig = db.collection("config")
+            .document("academicPeriod").getCacheAware()
+        val activePeriodId = periodConfig.getString("activePeriodId")
+        val legacyPeriodId = periodConfig.getString("legacySchedulePeriodId")
+        val schedules = db.collection("schedules")
+            .whereEqualTo("status", "published").getCacheAware()
+
+        return schedules.documents
+            .filter { schedule ->
+                val schedulePeriodId = schedule.getString("academicPeriodId")
+                when {
+                    activePeriodId.isNullOrBlank() -> schedulePeriodId.isNullOrBlank()
+                    schedulePeriodId == activePeriodId -> true
+                    legacyPeriodId == activePeriodId && schedulePeriodId.isNullOrBlank() -> true
+                    else -> false
+                }
+            }
+            .maxByOrNull { it.getLong("publishedAt") ?: 0L }
+    }
+
     // ── Schedule entries for a teacher ───────────────────────────────────────
 
     suspend fun getScheduleForTeacher(teacherId: String): Result<List<ScheduleEntry>> {
         return try {
-            val snap = db.collection("schedules")
-                .whereEqualTo("status", "published").getCacheAware()
-            if (snap.isEmpty) return Result.success(emptyList())
-            val latest = snap.documents.maxByOrNull { it.getLong("publishedAt") ?: 0L }
-                ?: return Result.success(emptyList())
+            val latest = latestPublishedSchedule() ?: return Result.success(emptyList())
             val entries = db.collection("schedules").document(latest.id)
                 .collection("entries").whereEqualTo("teacherId", teacherId).getCacheAware()
             Result.success(entries.documents.map { mapEntry(it.id, latest.id, it.data) })
@@ -54,11 +79,7 @@ class AcademicRepository(
 
     suspend fun getScheduleForSection(sectionId: String): Result<List<ScheduleEntry>> {
         return try {
-            val snap = db.collection("schedules")
-                .whereEqualTo("status", "published").getCacheAware()
-            if (snap.isEmpty) return Result.success(emptyList())
-            val latest = snap.documents.maxByOrNull { it.getLong("publishedAt") ?: 0L }
-                ?: return Result.success(emptyList())
+            val latest = latestPublishedSchedule() ?: return Result.success(emptyList())
             val entries = db.collection("schedules").document(latest.id)
                 .collection("entries").whereEqualTo("sectionId", sectionId).getCacheAware()
             Result.success(entries.documents.map { mapEntry(it.id, latest.id, it.data) })
@@ -513,16 +534,24 @@ class AcademicRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
-    suspend fun uploadFile(uri: Uri, folder: String): Result<String> =
+    suspend fun uploadFile(uri: Uri, folder: String, onProgress: ((Float) -> Unit)? = null): Result<String> =
         suspendCancellableCoroutine { continuation ->
             val requestId = MediaManager.get().upload(uri)
                 .unsigned("fams_preset")
                 .option("resource_type", "raw")
                 .option("folder", folder)
                 .callback(object : UploadCallback {
-                    override fun onStart(requestId: String?) {}
-                    override fun onProgress(requestId: String?, bytes: Long, totalBytes: Long) {}
+                    override fun onStart(requestId: String?) {
+                        onProgress?.invoke(0f)
+                    }
+                    override fun onProgress(requestId: String?, bytes: Long, totalBytes: Long) {
+                        if (totalBytes > 0) {
+                            val progress = bytes.toFloat() / totalBytes.toFloat()
+                            onProgress?.invoke(progress)
+                        }
+                    }
                     override fun onSuccess(requestId: String?, resultData: Map<*, *>?) {
+                        onProgress?.invoke(1f)
                         val url = resultData?.get("secure_url") as? String
                         if (url != null) {
                             if (continuation.isActive) continuation.resume(Result.success(url))
@@ -671,20 +700,86 @@ class AcademicRepository(
         } catch (e: Exception) { Result.failure(e) }
     }
 
+    // ── Assessment Schemes (per Section + Subject) ────────────────────────────
+
+    suspend fun getAssessmentSchemesForSection(sectionId: String): Result<List<SectionAssessmentScheme>> {
+        return try {
+            val snap = db.collection("assessmentSchemes")
+                .whereEqualTo("sectionId", sectionId)
+                .get()
+                .await()
+            val list = snap.documents.map { doc ->
+                val rawItems = (doc.get("items") as? List<*>)?.mapNotNull { entry ->
+                    val map = entry as? Map<*, *> ?: return@mapNotNull null
+                    val name = (map["name"] as? String)?.trim().orEmpty()
+                    if (name.isBlank()) return@mapNotNull null
+                    val maxScore = (map["maxScore"] as? Number)?.toDouble() ?: 100.0
+                    AssessmentTemplateItem(name = name, maxScore = maxScore)
+                }.orEmpty()
+                SectionAssessmentScheme(
+                    id = doc.id,
+                    sectionId = doc.getString("sectionId") ?: "",
+                    subjectId = doc.getString("subjectId") ?: "",
+                    subjectName = doc.getString("subjectName") ?: "",
+                    teacherId = doc.getString("teacherId") ?: "",
+                    items = rawItems,
+                    updatedAt = doc.getLong("updatedAt") ?: 0L
+                )
+            }
+            Result.success(list)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveAssessmentScheme(scheme: SectionAssessmentScheme): Result<Unit> {
+        return try {
+            val docId = "${scheme.sectionId}_${scheme.subjectId}"
+            val data = mapOf(
+                "sectionId" to scheme.sectionId,
+                "subjectId" to scheme.subjectId,
+                "subjectName" to scheme.subjectName,
+                "teacherId" to scheme.teacherId,
+                "items" to scheme.items.map { mapOf("name" to it.name, "maxScore" to it.maxScore) },
+                "updatedAt" to System.currentTimeMillis()
+            )
+            db.collection("assessmentSchemes").document(docId).set(data).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     // ── Grades ────────────────────────────────────────────────────────────────
+
+    private fun parseAssessments(doc: com.google.firebase.firestore.DocumentSnapshot): List<AssessmentItem> {
+        val raw = doc.get("assessments") as? List<*> ?: return emptyList()
+        return raw.mapNotNull { entry ->
+            val map = entry as? Map<*, *> ?: return@mapNotNull null
+            val name = (map["name"] as? String)?.trim().orEmpty()
+            if (name.isBlank()) return@mapNotNull null
+            val score = (map["score"] as? Number)?.toDouble() ?: 0.0
+            val maxScore = (map["maxScore"] as? Number)?.toDouble() ?: 100.0
+            AssessmentItem(name = name, score = score, maxScore = maxScore)
+        }
+    }
 
     suspend fun getGradesForStudent(studentId: String): Result<List<Grade>> {
         return try {
             val snap = db.collection("grades").whereEqualTo("studentId", studentId).getCacheAware()
             Result.success(snap.documents.map { doc ->
-                Grade(id = doc.id, studentId = doc.getString("studentId") ?: "",
+                Grade(
+                    id = doc.id,
+                    studentId = doc.getString("studentId") ?: "",
                     studentName = doc.getString("studentName") ?: "",
                     subjectId = doc.getString("subjectId") ?: "",
                     subjectName = doc.getString("subjectName") ?: "",
                     teacherId = doc.getString("teacherId") ?: "",
                     value = doc.getDouble("value") ?: 0.0,
                     letterGrade = doc.getString("letterGrade") ?: "",
-                    recordedAt = doc.getLong("recordedAt") ?: 0L)
+                    recordedAt = doc.getLong("recordedAt") ?: 0L,
+                    assessments = parseAssessments(doc)
+                )
             })
         } catch (e: Exception) { Result.failure(e) }
     }
@@ -693,14 +788,18 @@ class AcademicRepository(
         return try {
             val snap = db.collection("grades").whereEqualTo("sectionId", sectionId).get().await()
             Result.success(snap.documents.map { doc ->
-                Grade(id = doc.id, studentId = doc.getString("studentId") ?: "",
+                Grade(
+                    id = doc.id,
+                    studentId = doc.getString("studentId") ?: "",
                     studentName = doc.getString("studentName") ?: "",
                     subjectId = doc.getString("subjectId") ?: "",
                     subjectName = doc.getString("subjectName") ?: "",
                     teacherId = doc.getString("teacherId") ?: "",
                     value = doc.getDouble("value") ?: 0.0,
                     letterGrade = doc.getString("letterGrade") ?: "",
-                    recordedAt = doc.getLong("recordedAt") ?: 0L)
+                    recordedAt = doc.getLong("recordedAt") ?: 0L,
+                    assessments = parseAssessments(doc)
+                )
             })
         } catch (e: Exception) { Result.failure(e) }
     }
@@ -716,11 +815,25 @@ class AcademicRepository(
                 grade.value >= 60 -> "C+"; grade.value >= 55 -> "C"; grade.value >= 50 -> "C-"
                 grade.value >= 45 -> "D"; else -> "F"
             }
-            val data = mapOf("studentId" to grade.studentId, "studentName" to grade.studentName,
-                "subjectId" to grade.subjectId, "subjectName" to grade.subjectName,
-                "teacherId" to grade.teacherId, "sectionId" to sectionId,
-                "value" to grade.value, "letterGrade" to letter,
-                "recordedAt" to System.currentTimeMillis())
+            val assessmentMaps = grade.assessments.map { item ->
+                mapOf(
+                    "name" to item.name,
+                    "score" to item.score,
+                    "maxScore" to item.maxScore
+                )
+            }
+            val data = mapOf(
+                "studentId" to grade.studentId,
+                "studentName" to grade.studentName,
+                "subjectId" to grade.subjectId,
+                "subjectName" to grade.subjectName,
+                "teacherId" to grade.teacherId,
+                "sectionId" to sectionId,
+                "value" to grade.value,
+                "letterGrade" to letter,
+                "assessments" to assessmentMaps,
+                "recordedAt" to System.currentTimeMillis()
+            )
             if (existing.isEmpty) db.collection("grades").add(data).await()
             else db.collection("grades").document(existing.documents.first().id).set(data).await()
             createNotification(
@@ -810,12 +923,19 @@ class AcademicRepository(
                         message = it["message"] as? String ?: "",
                         timestamp = it["timestamp"] as? Long ?: 0L)
                 } ?: emptyList()
+                val targetSections = (doc.get("targetSections") as? List<*>)
+                    ?.filterIsInstance<String>()
+                    ?: emptyList()
                 Announcement(id = doc.id, title = doc.getString("title") ?: "",
                     body = doc.getString("body") ?: "", authorId = doc.getString("authorId") ?: "",
                     authorName = doc.getString("authorName") ?: "",
                     targetRole = doc.getString("targetRole") ?: "all",
+                    targetSections = targetSections,
                     createdAt = doc.getLong("createdAt") ?: 0L, replies = replies)
-            }.filter { a -> a.targetRole == "all" || a.targetRole == role || a.targetRole == sectionId }
+            }.filter { a ->
+                a.targetRole == "all" || a.targetRole == role ||
+                    a.targetRole == sectionId || sectionId in a.targetSections
+            }
                 .sortedByDescending { it.createdAt }
             Result.success(all)
         } catch (e: Exception) { Result.failure(e) }
@@ -823,13 +943,20 @@ class AcademicRepository(
 
     suspend fun postAnnouncement(announcement: Announcement): Result<String> {
         return try {
+            val targetSections = announcement.targetSections
+                .filter { it.isNotBlank() }
+                .distinct()
+            if (announcement.targetRole == "sections" && targetSections.isEmpty()) {
+                return Result.failure(IllegalArgumentException("Select at least one section."))
+            }
             val ref = db.collection("announcements").add(mapOf(
                 "title" to announcement.title, "body" to announcement.body,
                 "authorId" to announcement.authorId, "authorName" to announcement.authorName,
                 "targetRole" to announcement.targetRole,
+                "targetSections" to targetSections,
                 "createdAt" to System.currentTimeMillis(), "replies" to emptyList<Any>()
             )).await()
-            notifyAnnouncementAudience(announcement, ref.id)
+            notifyAnnouncementAudience(announcement.copy(targetSections = targetSections), ref.id)
             Result.success(ref.id)
         } catch (e: Exception) { Result.failure(e) }
     }
@@ -905,7 +1032,8 @@ class AcademicRepository(
                 if (uid == announcement.authorId) return@mapNotNull null
                 val role = doc.getString("role") ?: ""
                 val sectionId = doc.getString("sectionId") ?: ""
-                val matches = target == "all" || target == role || target == sectionId
+                val matches = target == "all" || target == role ||
+                    target == sectionId || sectionId in announcement.targetSections
                 if (matches) uid else null
             }
             if (recipients.isEmpty()) return
