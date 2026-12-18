@@ -10,7 +10,9 @@ data class User(
     val specialization: String = "",
     val studentId: String = "",
     val teacherId: String = "",
-    val mustChangePassword: Boolean = false
+    val mustChangePassword: Boolean = false,
+    val academicPeriodId: String = "",
+    val streamId: String = ""
 )
 
 enum class UserRole(val value: String) {
