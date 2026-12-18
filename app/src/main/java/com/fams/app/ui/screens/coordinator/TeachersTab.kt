@@ -1,5 +1,7 @@
 package com.fams.app.ui.screens.coordinator
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,6 +33,7 @@ fun TeachersTab(
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilterSectionId by remember { mutableStateOf("All") }
     var sectionFilterExpanded by remember { mutableStateOf(false) }
+    var showBulkImport by remember { mutableStateOf(false) }
     val selected = remember { mutableStateListOf<String>() }
 
     val filteredTeachers by remember(uiState.teachers, uiState.sections, searchQuery, selectedFilterSectionId) {
@@ -60,10 +63,107 @@ fun TeachersTab(
                 onDeleteSelected = { showDeleteConfirm = true },
                 onExitSelection = { isSelectionMode = false; selected.clear() }
             )
+        } else {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 1.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Teachers (${filteredTeachers.size}/${uiState.teachers.size})",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        if (filteredTeachers.isNotEmpty()) {
+                            IconButton(
+                                onClick = { isSelectionMode = true },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Checklist,
+                                    contentDescription = "Select teachers",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Search name, email, or ID") },
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
+                        trailingIcon = {
+                            if (searchQuery.isNotBlank()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        }
+                    )
+                    ExposedDropdownMenuBox(
+                        expanded = sectionFilterExpanded,
+                        onExpandedChange = { sectionFilterExpanded = it }
+                    ) {
+                        val sectionFilterLabel = when (selectedFilterSectionId) {
+                            "All" -> "All sections"
+                            "No section" -> "No section"
+                            else -> uiState.sections.find { it.id == selectedFilterSectionId }?.name ?: "All sections"
+                        }
+                        OutlinedTextField(
+                            value = sectionFilterLabel,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Section") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(sectionFilterExpanded) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = sectionFilterExpanded,
+                            onDismissRequest = { sectionFilterExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("All sections") },
+                                onClick = {
+                                    selectedFilterSectionId = "All"
+                                    sectionFilterExpanded = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("No section") },
+                                onClick = {
+                                    selectedFilterSectionId = "No section"
+                                    sectionFilterExpanded = false
+                                }
+                            )
+                            uiState.sections.forEach { section ->
+                                DropdownMenuItem(
+                                    text = { Text(section.name) },
+                                    onClick = {
+                                        selectedFilterSectionId = section.id
+                                        sectionFilterExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider()
         }
 
         Box(modifier = Modifier.weight(1f)) {
-            if (uiState.isLoading) {
+            if (uiState.isLoading && !uiState.isImporting) {
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
             } else {
                 LazyColumn(
@@ -73,89 +173,104 @@ fun TeachersTab(
                 ) {
                     item {
                         if (!isSelectionMode) {
-                            Text("Teachers (${filteredTeachers.size}/${uiState.teachers.size})",
-                                style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.height(8.dp))
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = { Text("Search teachers") },
-                                singleLine = true,
-                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
-                                trailingIcon = {
-                                    if (searchQuery.isNotBlank()) {
-                                        IconButton(onClick = { searchQuery = "" }) {
-                                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { showBulkImport = !showBulkImport },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.UploadFile,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text("Bulk import from Excel", style = MaterialTheme.typography.labelLarge)
                                         }
-                                    }
-                                }
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            ExposedDropdownMenuBox(
-                                expanded = sectionFilterExpanded,
-                                onExpandedChange = { sectionFilterExpanded = it }
-                            ) {
-                                val sectionFilterLabel = when (selectedFilterSectionId) {
-                                    "All" -> "All sections"
-                                    "No section" -> "No section"
-                                    else -> uiState.sections.find { it.id == selectedFilterSectionId }?.name ?: "All sections"
-                                }
-                                OutlinedTextField(
-                                    value = sectionFilterLabel,
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    label = { Text("Filter by section") },
-                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(sectionFilterExpanded) },
-                                    modifier = Modifier.fillMaxWidth().menuAnchor()
-                                )
-                                ExposedDropdownMenu(
-                                    expanded = sectionFilterExpanded,
-                                    onDismissRequest = { sectionFilterExpanded = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("All sections") },
-                                        onClick = {
-                                            selectedFilterSectionId = "All"
-                                            sectionFilterExpanded = false
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("No section") },
-                                        onClick = {
-                                            selectedFilterSectionId = "No section"
-                                            sectionFilterExpanded = false
-                                        }
-                                    )
-                                    uiState.sections.forEach { section ->
-                                        DropdownMenuItem(
-                                            text = { Text(section.name) },
-                                            onClick = {
-                                                selectedFilterSectionId = section.id
-                                                sectionFilterExpanded = false
-                                            }
+                                        Icon(
+                                            if (showBulkImport) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                            contentDescription = if (showBulkImport) "Hide import options" else "Show import options"
                                         )
+                                    }
+                                    AnimatedVisibility(visible = showBulkImport) {
+                                        Column(
+                                            modifier = Modifier.padding(top = 10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            BulkImportTeachersButton(uiState, viewModel)
+                                            ExcelFormatHint(isStudent = false)
+                                        }
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(16.dp))
-                            BulkImportTeachersButton(uiState, viewModel)
-                            Spacer(Modifier.height(4.dp))
-                            ExcelFormatHint(isStudent = false)
-                            Spacer(Modifier.height(8.dp))
                         }
                     }
                     if (filteredTeachers.isEmpty()) {
                         item {
-                            Text(
-                                "No teachers match the current search or section filter.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(16.dp)
-                            )
+                            val hasFilter = searchQuery.isNotBlank() || selectedFilterSectionId != "All"
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.PersonSearch,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(36.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        if (hasFilter) "No matching teachers" else "No teachers yet",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        if (hasFilter) "Try adjusting your search or section filter."
+                                        else "Add teachers individually or import from Excel.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (hasFilter) {
+                                        TextButton(onClick = {
+                                            searchQuery = ""
+                                            selectedFilterSectionId = "All"
+                                        }) {
+                                            Text("Clear filters")
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
-                    items(filteredTeachers) { teacher ->
+                    if (!uiState.canProvisionTeachers) {
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer
+                                )
+                            ) {
+                                Text(
+                                    "Create at least one section and course from Home > Academic setup before adding teacher accounts.",
+                                    modifier = Modifier.padding(12.dp),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                    items(filteredTeachers, key = { it.uid }) { teacher ->
                         val assignedSubjects = uiState.teacherSubjects
                             .filter { it.teacherId == teacher.uid }
                             .mapNotNull { ts -> uiState.subjects.find { it.id == ts.subjectId } }
@@ -183,7 +298,7 @@ fun TeachersTab(
                     }
                 }
             }
-            if (!isSelectionMode) {
+            if (!isSelectionMode && uiState.canProvisionTeachers) {
                 FloatingActionButton(
                     onClick = { showAddDialog = true },
                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
@@ -254,7 +369,28 @@ fun TeacherCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(teacher.fullName, style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(teacher.fullName, style = MaterialTheme.typography.titleMedium)
+                        Surface(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                            color = if (assignedSubjects.isEmpty())
+                                MaterialTheme.colorScheme.errorContainer
+                            else MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = if (assignedSubjects.isEmpty()) "Unassigned"
+                                else "${assignedSubjects.size} subj",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (assignedSubjects.isEmpty())
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                else MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     Text(teacher.email, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (teacher.specialization.isNotBlank())
@@ -387,7 +523,10 @@ fun AddTeacherDialog(onDismiss: () -> Unit, onConfirm: (String, String, String, 
             }
         },
         confirmButton = {
-            Button(onClick = { if (fullName.isNotBlank() && email.isNotBlank()) onConfirm(fullName, email, phone, teacherId, specialization) }) { Text("Add") }
+            Button(
+                onClick = { onConfirm(fullName, email, phone, teacherId, specialization) },
+                enabled = fullName.isNotBlank() && email.isNotBlank()
+            ) { Text("Add") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
