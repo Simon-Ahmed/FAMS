@@ -6,7 +6,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -149,6 +151,9 @@ fun TeacherAnalyticsScreen(
             ) {
                 item {
                     val rate = AcademicAnalytics.calculateAttendanceRate(state.attendanceRecords)
+                    val presentCount = state.attendanceRecords.count { it.status == AttendanceStatus.PRESENT }
+                    val lateCount = state.attendanceRecords.count { it.status == AttendanceStatus.LATE }
+                    val absentCount = state.attendanceRecords.count { it.status == AttendanceStatus.ABSENT }
                     ElevatedCard(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp)
@@ -169,7 +174,7 @@ fun TeacherAnalyticsScreen(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        "${state.attendanceRecords.size} attendance records",
+                                        "$presentCount present · $lateCount late · $absentCount absent",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -247,6 +252,7 @@ fun TeacherAnalyticsScreen(
                     if (state.grades.isEmpty()) {
                         AnalyticsEmptyState("No grades recorded for this section.")
                     } else {
+                        val letterOrder = listOf("A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D", "F")
                         val distribution = state.grades
                             .groupBy {
                                 it.letterGrade.ifEmpty {
@@ -254,6 +260,11 @@ fun TeacherAnalyticsScreen(
                                 }
                             }
                             .mapValues { it.value.size }
+                            .toList()
+                            .sortedBy { (letter, _) ->
+                                letterOrder.indexOf(letter).let { if (it >= 0) it else Int.MAX_VALUE }
+                            }
+                        val avgScore = state.grades.map { it.value }.average()
 
                         ElevatedCard(
                             modifier = Modifier.fillMaxWidth(),
@@ -263,6 +274,24 @@ fun TeacherAnalyticsScreen(
                                 Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "${state.grades.size} graded entries",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        "Avg: ${String.format(Locale.US, "%.1f", avgScore)}%",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                HorizontalDivider()
                                 distribution.forEach { (letter, count) ->
                                     Row(
                                         Modifier.fillMaxWidth(),
@@ -408,11 +437,13 @@ private fun DownloadReportDialog(
         title = { Text("Download report") },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    "Choose exactly what to include.",
+                    "Choose filters for your report.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -577,24 +608,45 @@ private fun AttendanceDateRangeDialog(
         },
         dismissButton = {
             Row {
-                TextButton(
-                    onClick = {
-                        onConfirm(null, null)
-                    }
-                ) {
+                TextButton(onClick = { onConfirm(null, null) }) {
                     Text("Clear")
                 }
                 TextButton(onClick = onDismiss) {
                     Text("Cancel")
                 }
             }
-        }
-    ) {
-        DateRangePicker(
-            state = state,
-            modifier = Modifier.weight(1f),
-            title = { Text("Select report dates") }
+        },
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false // Allows the dialog to be full-screen on small devices
         )
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            DateRangePicker(
+                state = state,
+                modifier = Modifier.heightIn(max = 500.dp), // Constrain height for budget screens
+                title = {
+                    Text(
+                        "Select report dates",
+                        modifier = Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                },
+                headline = {
+                    DateRangePickerDefaults.DateRangePickerHeadline(
+                        selectedStartDateMillis = state.selectedStartDateMillis,
+                        selectedEndDateMillis = state.selectedEndDateMillis,
+                        displayMode = state.displayMode,
+                        dateFormatter = DatePickerDefaults.dateFormatter(),
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+            )
+        }
     }
 }
 

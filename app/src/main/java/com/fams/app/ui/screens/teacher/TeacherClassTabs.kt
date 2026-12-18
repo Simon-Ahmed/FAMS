@@ -5,12 +5,14 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -19,11 +21,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.fams.app.domain.analytics.AcademicAnalytics
 import com.fams.app.domain.model.*
 import com.fams.app.ui.components.QrCodeGenerator
 import com.fams.app.ui.components.attendanceStatusPresentation
@@ -549,6 +554,7 @@ fun MaterialsTab(state: TeacherUiState, viewModel: TeacherViewModel, sectionId: 
         AddMaterialDialog(
             subjects = subjects,
             isLoading = state.isLoading,
+            uploadProgress = state.uploadProgress,
             onDismiss = { showAddDialog = false },
             onConfirm = { title, subId, subName, fileUrl, fileName, attachmentType ->
                 viewModel.addMaterial(
@@ -574,7 +580,8 @@ fun AddMaterialDialog(
     subjects: List<Pair<String, String>>,
     onDismiss: () -> Unit,
     onConfirm: (title: String, subjectId: String, subjectName: String, fileUrl: String, fileName: String, attachmentType: String) -> Unit,
-    isLoading: Boolean = false
+    isLoading: Boolean = false,
+    uploadProgress: Float? = null
 ) {
     val context = LocalContext.current
     var title by remember { mutableStateOf("") }
@@ -694,8 +701,29 @@ fun AddMaterialDialog(
                 }
 
                 if (isLoading) {
-                    Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (uploadProgress != null) {
+                            LinearProgressIndicator(
+                                progress = { uploadProgress },
+                                modifier = Modifier.fillMaxWidth().height(8.dp),
+                                strokeCap = StrokeCap.Round
+                            )
+                            Text(
+                                text = "Uploading: ${(uploadProgress * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            CircularProgressIndicator()
+                            Text(
+                                text = "Processing...",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
                     }
                 }
 
@@ -1035,35 +1063,204 @@ fun QuizzesTab(state: TeacherUiState, viewModel: TeacherViewModel, sectionId: St
     }
 }
 
-// ── Grades ────────────────────────────────────────────────────────────────────
+// ── Grades & Assessments ──────────────────────────────────────────────────────
+
+private val DEFAULT_ASSESSMENT_TEMPLATE = listOf(
+    AssessmentTemplateItem("Mid Exam", 30.0),
+    AssessmentTemplateItem("Assignment", 20.0),
+    AssessmentTemplateItem("Final Exam", 50.0)
+)
 
 @Composable
 fun GradesTab(state: TeacherUiState, viewModel: TeacherViewModel, sectionId: String) {
-    var showGrade by remember { mutableStateOf(false) }
-    var selStudent by remember { mutableStateOf<User?>(null) }
-    var selSubject by remember { mutableStateOf<Pair<String,String>?>(null) }
-    val subjects = state.schedule.filter { it.sectionId == sectionId }.map { it.subjectId to it.subjectName }.distinct()
+    val subjects = remember(state.schedule, sectionId) {
+        state.schedule.filter { it.sectionId == sectionId }
+            .map { it.subjectId to it.subjectName }
+            .distinct()
+    }
+    var selectedSubjectId by remember(subjects) {
+        mutableStateOf(subjects.firstOrNull()?.first.orEmpty())
+    }
+    val selectedSubject = subjects.firstOrNull { it.first == selectedSubjectId } ?: subjects.firstOrNull()
 
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Text("Grades", style = MaterialTheme.typography.titleMedium) }
-        items(state.sectionStudents) { student ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(student.fullName, style = MaterialTheme.typography.titleSmall)
+    val activeScheme = state.assessmentSchemes.firstOrNull {
+        it.sectionId == sectionId && it.subjectId == selectedSubject?.first
+    }
+    val templateItems = activeScheme?.items?.takeIf { it.isNotEmpty() } ?: DEFAULT_ASSESSMENT_TEMPLATE
+
+    var showDesignDialog by remember { mutableStateOf(false) }
+    var selStudent by remember { mutableStateOf<User?>(null) }
+    var existingGrade by remember { mutableStateOf<Grade?>(null) }
+
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Assessments & Grades", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Design the assessment structure once for the section, then enter each student's marks.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (subjects.size > 1) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     subjects.forEach { (subId, subName) ->
-                        val grade = state.grades.find { it.studentId == student.uid && it.subjectId == subId }
-                        Row(modifier = Modifier.fillMaxWidth(),
+                        FilterChip(
+                            selected = selectedSubject?.first == subId,
+                            onClick = { selectedSubjectId = subId },
+                            label = { Text(subName) }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (selectedSubject != null) {
+            item {
+                val totalWeight = templateItems.sumOf { it.maxScore }
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text(subName, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (grade != null)
-                                    Text("${grade.value.toInt()} (${grade.letterGrade})",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.primary)
-                                TextButton(onClick = { selStudent = student; selSubject = subId to subName; showGrade = true }) {
-                                    Text(if (grade != null) "Edit" else "Add")
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Section Assessment Design",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "${selectedSubject.second} • Total Weight: ${formatMark(totalWeight)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = { showDesignDialog = true },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Design")
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            templateItems.forEach { item ->
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                                ) {
+                                    Text(
+                                        "${item.name} (${formatMark(item.maxScore)})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (state.sectionStudents.isEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Text(
+                        "No students enrolled in this section yet.",
+                        modifier = Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else if (selectedSubject != null) {
+            items(state.sectionStudents, key = { it.uid }) { student ->
+                val grade = state.grades.find {
+                    it.studentId == student.uid && it.subjectId == selectedSubject.first
+                }
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(student.fullName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                if (student.studentId.isNotBlank()) {
+                                    Text(
+                                        student.studentId,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (grade != null) {
+                                    Text(
+                                        "${grade.value.toInt()}% (${grade.letterGrade})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                TextButton(onClick = {
+                                    selStudent = student
+                                    existingGrade = grade
+                                }) {
+                                    Text(if (grade != null) "Edit Marks" else "Enter Marks")
+                                }
+                            }
+                        }
+
+                        if (grade != null && grade.assessments.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                grade.assessments.forEach { item ->
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant
+                                    ) {
+                                        Text(
+                                            "${item.name}: ${formatMark(item.score)}/${formatMark(item.maxScore)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1073,13 +1270,339 @@ fun GradesTab(state: TeacherUiState, viewModel: TeacherViewModel, sectionId: Str
         }
     }
 
-    if (showGrade && selStudent != null && selSubject != null) {
-        GradeDialog(onDismiss = { showGrade = false },
-            onConfirm = { g, _ ->
-                viewModel.saveGrade(Grade(studentId = selStudent!!.uid, studentName = selStudent!!.fullName,
-                    subjectId = selSubject!!.first, subjectName = selSubject!!.second,
-                    teacherId = state.currentUser?.uid ?: "", value = g), sectionId)
-                showGrade = false
-            })
+    if (showDesignDialog && selectedSubject != null) {
+        SectionAssessmentDesignDialog(
+            subjectName = selectedSubject.second,
+            initialItems = templateItems,
+            onDismiss = { showDesignDialog = false },
+            onSave = { items ->
+                viewModel.saveAssessmentScheme(
+                    sectionId = sectionId,
+                    subjectId = selectedSubject.first,
+                    subjectName = selectedSubject.second,
+                    items = items
+                )
+                showDesignDialog = false
+            }
+        )
     }
+
+    if (selStudent != null && selectedSubject != null) {
+        StudentMarksDialog(
+            studentName = selStudent!!.fullName,
+            subjectName = selectedSubject.second,
+            templateItems = templateItems,
+            existingGrade = existingGrade,
+            onDismiss = { selStudent = null },
+            onSave = { totalPercent, items ->
+                viewModel.saveGrade(
+                    Grade(
+                        studentId = selStudent!!.uid,
+                        studentName = selStudent!!.fullName,
+                        subjectId = selectedSubject.first,
+                        subjectName = selectedSubject.second,
+                        teacherId = state.currentUser?.uid ?: "",
+                        value = totalPercent,
+                        assessments = items
+                    ),
+                    sectionId
+                )
+                selStudent = null
+            }
+        )
+    }
+}
+
+private data class EditableTemplateRow(
+    val id: Int,
+    var name: String,
+    var maxScoreText: String
+)
+
+private fun formatMark(value: Double): String =
+    if (value % 1.0 == 0.0) value.toInt().toString() else String.format(Locale.US, "%.1f", value)
+
+@Composable
+private fun SectionAssessmentDesignDialog(
+    subjectName: String,
+    initialItems: List<AssessmentTemplateItem>,
+    onDismiss: () -> Unit,
+    onSave: (List<AssessmentTemplateItem>) -> Unit
+) {
+    var nextRowId by remember { mutableIntStateOf(100) }
+    val rows = remember(initialItems) {
+        mutableStateListOf<EditableTemplateRow>().apply {
+            initialItems.forEachIndexed { idx, item ->
+                add(EditableTemplateRow(idx, item.name, formatMark(item.maxScore)))
+            }
+        }
+    }
+    var newName by remember { mutableStateOf("") }
+    var newMax by remember { mutableStateOf("10") }
+    var showAddForm by remember { mutableStateOf(false) }
+
+    val totalWeight = rows.sumOf { (it.maxScoreText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text("Design Section Assessments", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "$subjectName • Applies to all students in section",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                rows.forEachIndexed { idx, row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = row.name,
+                            onValueChange = { rows[idx] = row.copy(name = it) },
+                            label = { Text("Assessment") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.4f)
+                        )
+                        OutlinedTextField(
+                            value = row.maxScoreText,
+                            onValueChange = { rows[idx] = row.copy(maxScoreText = it) },
+                            label = { Text("Max") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(0.75f)
+                        )
+                        if (rows.size > 1) {
+                            IconButton(
+                                onClick = { rows.removeAt(idx) },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = "Remove", tint = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+
+                if (showAddForm) {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Add Assessment Component", style = MaterialTheme.typography.labelLarge)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("Quiz", "Lab Exam", "Project", "Test", "Presentation").forEach { preset ->
+                                    AssistChip(
+                                        onClick = { newName = preset },
+                                        label = { Text(preset) }
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = newName,
+                                    onValueChange = { newName = it },
+                                    label = { Text("Name") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1.4f)
+                                )
+                                OutlinedTextField(
+                                    value = newMax,
+                                    onValueChange = { newMax = it },
+                                    label = { Text("Max") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    modifier = Modifier.weight(0.8f)
+                                )
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                TextButton(onClick = { showAddForm = false }) { Text("Cancel") }
+                                Button(
+                                    onClick = {
+                                        val trimmed = newName.trim()
+                                        if (trimmed.isNotBlank()) {
+                                            rows.add(EditableTemplateRow(nextRowId++, trimmed, newMax.ifBlank { "10" }))
+                                            newName = ""
+                                            newMax = "10"
+                                            showAddForm = false
+                                        }
+                                    },
+                                    enabled = newName.isNotBlank() && (newMax.toDoubleOrNull() ?: 0.0) > 0.0
+                                ) { Text("Add") }
+                            }
+                        }
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = { showAddForm = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add Assessment (Quiz, Lab Exam, etc.)")
+                    }
+                }
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Total Weight", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            "${formatMark(totalWeight)} pts",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val valid = rows.mapNotNull { row ->
+                        val name = row.name.trim()
+                        val max = row.maxScoreText.toDoubleOrNull() ?: 0.0
+                        if (name.isNotBlank() && max > 0.0) AssessmentTemplateItem(name, max) else null
+                    }
+                    if (valid.isNotEmpty()) onSave(valid)
+                },
+                enabled = totalWeight > 0.0 && rows.any { it.name.isNotBlank() }
+            ) {
+                Text("Save Design")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun StudentMarksDialog(
+    studentName: String,
+    subjectName: String,
+    templateItems: List<AssessmentTemplateItem>,
+    existingGrade: Grade?,
+    onDismiss: () -> Unit,
+    onSave: (Double, List<AssessmentItem>) -> Unit
+) {
+    val scoreTexts = remember(templateItems, existingGrade) {
+        mutableStateListOf<String>().apply {
+            val existingByName = existingGrade?.assessments.orEmpty()
+                .associateBy { it.name.trim().lowercase() }
+            templateItems.forEach { item ->
+                val matched = existingByName[item.name.trim().lowercase()]
+                add(matched?.let { formatMark(it.score) } ?: "")
+            }
+        }
+    }
+
+    val parsedItems = templateItems.mapIndexed { idx, item ->
+        val raw = scoreTexts.getOrNull(idx)?.toDoubleOrNull() ?: 0.0
+        AssessmentItem(
+            name = item.name,
+            score = raw.coerceIn(0.0, item.maxScore),
+            maxScore = item.maxScore
+        )
+    }
+    val totalEarned = parsedItems.sumOf { it.score }
+    val totalMax = parsedItems.sumOf { it.maxScore }
+    val percentage = if (totalMax > 0.0) ((totalEarned / totalMax) * 100.0).coerceIn(0.0, 100.0) else 0.0
+    val letter = AcademicAnalytics.scoreToLetter(percentage)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text(studentName, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    subjectName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                templateItems.forEachIndexed { idx, item ->
+                    OutlinedTextField(
+                        value = scoreTexts[idx],
+                        onValueChange = { scoreTexts[idx] = it },
+                        label = { Text("${item.name} (out of ${formatMark(item.maxScore)})") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Total Score", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                "${formatMark(totalEarned)} / ${formatMark(totalMax)}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Text(
+                            "${percentage.toInt()}% ($letter)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(percentage, parsedItems) },
+                enabled = totalMax > 0.0
+            ) {
+                Text("Save Marks")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }

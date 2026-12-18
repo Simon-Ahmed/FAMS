@@ -6,8 +6,11 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.fams.app.data.offline.NetworkMonitor
 import com.fams.app.data.offline.OfflineSessionStore
+import com.fams.app.data.repository.AcademicPeriodRepository
+import com.fams.app.data.repository.AcademicStreamRepository
 import com.fams.app.data.repository.AcademicRepository
 import com.fams.app.data.repository.AuthRepository
+import com.fams.app.data.repository.SectionRepository
 import com.fams.app.di.FirebaseModule
 import com.fams.app.domain.model.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,9 +21,20 @@ import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
 import java.util.*
 
+data class TeacherClassSection(
+    val sectionId: String,
+    val sectionName: String,
+    val academicYear: String,
+    val streamKey: String,
+    val streamName: String,
+    val subjectNames: List<String>
+)
+
 data class TeacherUiState(
     val currentUser: User? = null,
     val schedule: List<ScheduleEntry> = emptyList(),
+    val classSections: List<TeacherClassSection> = emptyList(),
+    val classGroupingError: String? = null,
     val todayClasses: List<ScheduleEntry> = emptyList(),
     val materials: List<Material> = emptyList(),
     val assignments: List<Assignment> = emptyList(),
@@ -28,6 +42,7 @@ data class TeacherUiState(
     val quizzes: List<Quiz> = emptyList(),
     val quizSessions: List<QuizSession> = emptyList(),
     val grades: List<Grade> = emptyList(),
+    val assessmentSchemes: List<SectionAssessmentScheme> = emptyList(),
     val complaints: List<Complaint> = emptyList(),
     val announcements: List<Announcement> = emptyList(),
     val notifications: List<AppNotification> = emptyList(),
@@ -39,6 +54,7 @@ data class TeacherUiState(
     val qrSessionCheckIns: List<AttendanceRecord> = emptyList(),
     val todayClassAttendance: List<AttendanceRecord> = emptyList(),
     val isLoading: Boolean = false,
+    val uploadProgress: Float? = null,
     val isProfileSaving: Boolean = false,
     val errorMessage: String? = null,
     val successMessage: String? = null,
@@ -50,7 +66,10 @@ data class TeacherUiState(
 
 class TeacherViewModel(
     private val repo: AcademicRepository = AcademicRepository(),
-    private val authRepo: AuthRepository = AuthRepository()
+    private val authRepo: AuthRepository = AuthRepository(),
+    private val sectionRepository: SectionRepository = SectionRepository(),
+    private val academicPeriodRepository: AcademicPeriodRepository = AcademicPeriodRepository(),
+    private val academicStreamRepository: AcademicStreamRepository = AcademicStreamRepository()
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(TeacherUiState())
@@ -76,15 +95,99 @@ class TeacherViewModel(
         viewModelScope.launch {
             _state.value = _state.value.copy(isLoading = true)
             val schedule = repo.getScheduleForTeacher(user.uid).getOrElse { emptyList() }
+            val sectionsResult = sectionRepository.getAllSections()
+            val periodsResult = academicPeriodRepository.getAcademicPeriods()
+            val activePeriodResult = academicPeriodRepository.getActiveAcademicPeriod()
+            val legacyPeriodResult = if (activePeriodResult.getOrNull() == null) {
+                academicPeriodRepository.getLegacyAcademicPeriodId()
+            } else {
+                null
+            }
+            val activePeriodId = activePeriodResult.getOrNull()?.id
+                ?: legacyPeriodResult?.getOrNull().orEmpty()
+            val sectionById = sectionsResult.getOrElse { emptyList() }.associateBy { it.id }
+            val periodsById = periodsResult.getOrElse { emptyList() }.associateBy { it.id }
+            val scheduledSectionIds = schedule.map { it.sectionId }
+                .filter { it.isNotBlank() }
+                .toSet()
+            val sectionPeriodIds = scheduledSectionIds.mapNotNull { sectionId ->
+                sectionById[sectionId]?.academicPeriodId
+                    ?.ifBlank { activePeriodId }
+                    ?.takeIf { it.isNotBlank() }
+            }.distinct()
+            val streamNamesById = mutableMapOf<String, String>()
+            var streamMetadataError: String? = null
+            sectionPeriodIds.forEach { periodId ->
+                academicStreamRepository.getStreams(periodId).fold(
+                    onSuccess = { streams ->
+                        streams.forEach { stream -> streamNamesById[stream.id] = stream.name }
+                    },
+                    onFailure = { error ->
+                        if (streamMetadataError == null) {
+                            streamMetadataError = error.message
+                        }
+                    }
+                )
+            }
+            val needsPeriodFallback = scheduledSectionIds.any { sectionId ->
+                sectionById[sectionId]?.academicPeriodId.isNullOrBlank()
+            }
+            val needsStreamNameLookup = scheduledSectionIds.any { sectionId ->
+                val section = sectionById[sectionId]
+                section != null && section.streamId.isNotBlank() && section.streamName.isBlank()
+            }
+            val periodError = if (needsPeriodFallback) {
+                activePeriodResult.exceptionOrNull()?.message
+                    ?: legacyPeriodResult?.exceptionOrNull()?.message
+            } else {
+                null
+            }
+            val classGroupingError = sectionsResult.exceptionOrNull()?.message
+                ?: periodsResult.exceptionOrNull()?.message
+                ?: periodError
+                ?: if (needsStreamNameLookup) streamMetadataError else null
+            val classSections = schedule
+                .filter { it.sectionId.isNotBlank() }
+                .groupBy { it.sectionId }
+                .map { (sectionId, entries) ->
+                    val section = sectionById[sectionId]
+                    val periodId = section?.academicPeriodId
+                        ?.ifBlank { activePeriodId }
+                        .orEmpty()
+                    val academicYear = periodsById[periodId]?.academicYear
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "Academic year unavailable"
+                    val streamName = section?.streamName?.takeIf { it.isNotBlank() }
+                        ?: section?.streamId?.let(streamNamesById::get)?.takeIf { it.isNotBlank() }
+                        ?: when {
+                            section == null -> "Stream unavailable"
+                            section.streamId.isBlank() -> "Stream not assigned"
+                            else -> "Stream unavailable"
+                        }
+                    TeacherClassSection(
+                        sectionId = sectionId,
+                        sectionName = section?.name?.takeIf { it.isNotBlank() }
+                            ?: entries.first().sectionName.takeIf { it.isNotBlank() }
+                            ?: "Section name unavailable",
+                        academicYear = academicYear,
+                        streamKey = section?.streamId?.takeIf { it.isNotBlank() } ?: streamName,
+                        streamName = streamName,
+                        subjectNames = entries.map { it.subjectName }
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                    )
+                }
             val today = schedule.filter { it.day.equals(todayName(), ignoreCase = true) }
             val notifications = repo.getNotifications(user.uid).getOrElse { emptyList() }
-            val announcements = repo.getAnnouncements(user.uid, "teacher", "").getOrElse { emptyList() }
             val complaints = repo.getComplaintsForTeacher(user.uid).getOrElse { emptyList() }
             val chatThreads = repo.getChatThreads(user.uid).getOrElse { emptyList() }
             val quizzes = repo.getQuizzesForTeacher(user.uid).getOrElse { emptyList() }
             _state.value = _state.value.copy(
-                schedule = schedule, todayClasses = today,
-                notifications = notifications, announcements = announcements,
+                schedule = schedule,
+                classSections = classSections,
+                classGroupingError = classGroupingError,
+                todayClasses = today,
+                notifications = notifications,
                 complaints = complaints, chatThreads = chatThreads,
                 quizzes = quizzes, isLoading = false
             )
@@ -93,13 +196,20 @@ class TeacherViewModel(
 
     fun loadSectionData(sectionId: String) {
         viewModelScope.launch {
+            val user = _state.value.currentUser ?: return@launch
+            _state.value = _state.value.copy(announcements = emptyList(), errorMessage = null)
             val students = repo.getStudentsForSection(sectionId).getOrElse { emptyList() }
             val materials = repo.getMaterialsForSection(sectionId).getOrElse { emptyList() }
             val assignments = repo.getAssignmentsForSection(sectionId).getOrElse { emptyList() }
             val grades = repo.getGradesForSection(sectionId).getOrElse { emptyList() }
+            val schemes = repo.getAssessmentSchemesForSection(sectionId).getOrElse { emptyList() }
+            val announcementsResult = repo.getAnnouncements(user.uid, "teacher", sectionId)
             _state.value = _state.value.copy(
                 sectionStudents = students, materials = materials,
-                assignments = assignments, grades = grades
+                assignments = assignments, grades = grades,
+                assessmentSchemes = schemes,
+                announcements = announcementsResult.getOrElse { emptyList() },
+                errorMessage = announcementsResult.exceptionOrNull()?.message
             )
         }
     }
@@ -251,16 +361,18 @@ class TeacherViewModel(
 
     fun addMaterial(material: Material) {
         viewModelScope.launch {
-            _state.value = _state.value.copy(isLoading = true)
+            _state.value = _state.value.copy(isLoading = true, uploadProgress = 0f)
             var finalMaterial = material
 
             if (material.attachmentType == "local" && material.fileUrl.startsWith("content://")) {
-                repo.uploadFile(Uri.parse(material.fileUrl), "materials").fold(
+                repo.uploadFile(Uri.parse(material.fileUrl), "materials") { progress ->
+                    _state.value = _state.value.copy(uploadProgress = progress)
+                }.fold(
                     onSuccess = { remoteUrl ->
                         finalMaterial = material.copy(fileUrl = remoteUrl, attachmentType = "url")
                     },
                     onFailure = {
-                        _state.value = _state.value.copy(isLoading = false, errorMessage = "File upload failed: ${it.message}")
+                        _state.value = _state.value.copy(isLoading = false, uploadProgress = null, errorMessage = "File upload failed: ${it.message}")
                         return@launch
                     }
                 )
@@ -270,9 +382,9 @@ class TeacherViewModel(
                 onSuccess = {
                     val user = _state.value.currentUser ?: return@fold
                     loadSectionData(finalMaterial.sectionId)
-                    _state.value = _state.value.copy(isLoading = false, successMessage = "Material uploaded")
+                    _state.value = _state.value.copy(isLoading = false, uploadProgress = null, successMessage = "Material uploaded")
                 },
-                onFailure = { _state.value = _state.value.copy(isLoading = false, errorMessage = it.message) }
+                onFailure = { _state.value = _state.value.copy(isLoading = false, uploadProgress = null, errorMessage = it.message) }
             )
         }
     }
@@ -326,6 +438,32 @@ class TeacherViewModel(
         }
     }
 
+    fun saveAssessmentScheme(
+        sectionId: String,
+        subjectId: String,
+        subjectName: String,
+        items: List<AssessmentTemplateItem>
+    ) {
+        val teacherId = _state.value.currentUser?.uid ?: ""
+        viewModelScope.launch {
+            val scheme = SectionAssessmentScheme(
+                id = "${sectionId}_${subjectId}",
+                sectionId = sectionId,
+                subjectId = subjectId,
+                subjectName = subjectName,
+                teacherId = teacherId,
+                items = items
+            )
+            repo.saveAssessmentScheme(scheme).fold(
+                onSuccess = {
+                    loadSectionData(sectionId)
+                    _state.value = _state.value.copy(successMessage = "Assessment structure saved for section")
+                },
+                onFailure = { _state.value = _state.value.copy(errorMessage = it.message) }
+            )
+        }
+    }
+
     fun saveGrade(grade: Grade, sectionId: String) {
         viewModelScope.launch {
             repo.saveGrade(grade, sectionId).fold(
@@ -351,13 +489,24 @@ class TeacherViewModel(
         }
     }
 
-    fun postAnnouncement(announcement: Announcement) {
+    fun postAnnouncement(announcement: Announcement, sectionId: String) {
         viewModelScope.launch {
             repo.postAnnouncement(announcement).fold(
                 onSuccess = {
                     val user = _state.value.currentUser ?: return@fold
-                    loadAll(user)
-                    _state.value = _state.value.copy(successMessage = "Announcement posted")
+                    val current = _state.value
+                    val announcementsResult = repo.getAnnouncements(user.uid, "teacher", sectionId)
+                    val notificationsResult = repo.getNotifications(user.uid)
+                    val refreshError = announcementsResult.exceptionOrNull()
+                        ?: notificationsResult.exceptionOrNull()
+                    _state.value = current.copy(
+                        announcements = announcementsResult.getOrElse { current.announcements },
+                        notifications = notificationsResult.getOrElse { current.notifications },
+                        successMessage = if (refreshError == null) "Announcement posted" else null,
+                        errorMessage = refreshError?.let {
+                            "Announcement posted, but refresh failed: ${it.message ?: "Please try again."}"
+                        }
+                    )
                 },
                 onFailure = { _state.value = _state.value.copy(errorMessage = it.message) }
             )
@@ -425,12 +574,17 @@ class TeacherViewModel(
         }
     }
 
-    fun replyToAnnouncement(announcementId: String, reply: AnnouncementReply) {
+    fun replyToAnnouncement(announcementId: String, reply: AnnouncementReply, sectionId: String) {
         viewModelScope.launch {
             repo.replyToAnnouncement(announcementId, reply).fold(
                 onSuccess = {
                     val user = _state.value.currentUser ?: return@fold
-                    loadAll(user)
+                    val current = _state.value
+                    val announcementsResult = repo.getAnnouncements(user.uid, "teacher", sectionId)
+                    _state.value = current.copy(
+                        announcements = announcementsResult.getOrElse { current.announcements },
+                        errorMessage = announcementsResult.exceptionOrNull()?.message
+                    )
                 },
                 onFailure = { _state.value = _state.value.copy(errorMessage = it.message) }
             )
@@ -456,12 +610,20 @@ class TeacherViewModel(
         _state.value = _state.value.copy(errorMessage = null, successMessage = null)
     }
 
-    fun triggerQuickAction(subTab: Int) {
-        val firstSectionId = _state.value.schedule.firstOrNull()?.sectionId
+    fun triggerQuickAction(subTab: Int, sectionId: String? = null) {
+        val targetSectionId = sectionId ?: _state.value.schedule.firstOrNull()?.sectionId
         _state.value = _state.value.copy(
             quickActionTab = 2,
             quickActionSubTab = subTab,
-            quickActionSectionId = firstSectionId
+            quickActionSectionId = targetSectionId
+        )
+    }
+
+    fun navigateToTab(tab: Int) {
+        _state.value = _state.value.copy(
+            quickActionTab = tab,
+            quickActionSubTab = null,
+            quickActionSectionId = null
         )
     }
 

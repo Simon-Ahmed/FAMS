@@ -15,26 +15,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.fams.app.ui.components.AccessibilitySettingsCard
 import com.fams.app.ui.i18n.LocalAppStrings
 import com.fams.app.ui.theme.DbuBlue
 import com.fams.app.ui.theme.DbuBlueDark
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TeacherProfileScreen(
     state: TeacherUiState,
     onUpdateProfile: (fullName: String, phone: String, specialization: String) -> Unit,
-    onSignOut: () -> Unit,
-    onThemeToggle: () -> Unit,
-    isDarkTheme: Boolean
+    onOpenSettings: () -> Unit
 ) {
     val user = state.currentUser
     var showEditDialog by rememberSaveable { mutableStateOf(false) }
-    var showSignOutDialog by rememberSaveable { mutableStateOf(false) }
     var editSubmitted by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(state.isProfileSaving, state.successMessage) {
@@ -51,8 +45,6 @@ fun TeacherProfileScreen(
         }
     }
 
-    val sections = remember(state.schedule) { state.schedule.map { it.sectionName }.distinct() }
-    val subjects = remember(state.schedule) { state.schedule.map { it.subjectName }.distinct() }
     val initials = remember(user?.fullName) {
         user?.fullName
             ?.trim()
@@ -67,102 +59,76 @@ fun TeacherProfileScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
-                        Brush.linearGradient(
-                            colors = listOf(DbuBlueDark, DbuBlue, DbuBlue.copy(alpha = 0.82f))
+                        Brush.horizontalGradient(
+                            colors = listOf(DbuBlueDark, DbuBlue)
                         )
                     )
-                    .padding(horizontal = 20.dp, vertical = 28.dp)
+                    .padding(horizontal = 16.dp, vertical = 20.dp)
             ) {
-                Column(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Surface(
-                        modifier = Modifier.size(92.dp),
+                        modifier = Modifier.size(72.dp),
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f),
                         border = androidx.compose.foundation.BorderStroke(
                             2.dp,
-                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.72f)
+                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.5f)
                         )
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = initials,
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = user?.fullName?.ifBlank { "Teacher" } ?: "Teacher",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        text = user?.specialization?.ifBlank { "Faculty Member" }
-                            ?: "Faculty Member",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.86f),
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    AssistChip(
-                        onClick = { showEditDialog = true },
-                        label = { Text("Edit profile") },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.Edit,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = MaterialTheme.colorScheme.onPrimary,
-                            labelColor = DbuBlueDark,
-                            leadingIconContentColor = DbuBlueDark
-                        )
-                    )
-                }
-            }
-        }
 
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ProfileStatCard(
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Default.CalendarMonth,
-                    value = state.schedule.size.toString(),
-                    label = "Classes/week"
-                )
-                ProfileStatCard(
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Default.MenuBook,
-                    value = subjects.size.toString(),
-                    label = "Subjects"
-                )
-                ProfileStatCard(
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Default.Groups,
-                    value = sections.size.toString(),
-                    label = "Sections"
-                )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = user?.fullName?.ifBlank { "Teacher" } ?: "Teacher",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.Verified,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = user?.specialization?.ifBlank { "Faculty Member" } ?: "Faculty Member",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = { showEditDialog = true },
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.1f),
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = "Edit Profile")
+                    }
+                }
             }
         }
 
@@ -189,98 +155,20 @@ fun TeacherProfileScreen(
                     "Teacher ID",
                     user?.teacherId.orEmpty().ifBlank { "Not set" }
                 )
-                FilledTonalButton(
-                    onClick = { showEditDialog = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Edit profile")
-                }
-            }
-        }
-
-        item {
-            ProfileSectionCard(
-                title = "Teaching overview",
-                subtitle = "Based on your current schedule",
-                icon = Icons.Default.AutoStories,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            ) {
-                ProfileDetailChip(
-                    label = "Subjects",
-                    value = subjects.joinToString(", ").ifBlank { "No subjects assigned" }
-                )
-                ProfileDetailChip(
-                    label = "Sections",
-                    value = sections.joinToString(", ").ifBlank { "No sections assigned" }
-                )
             }
         }
 
         item {
             val strings = LocalAppStrings.current
-            ProfileSectionCard(
-                title = "Preferences",
-                subtitle = "Customize your app experience",
-                icon = Icons.Default.Tune,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            ) {
-                ListItem(
-                    headlineContent = { Text(strings.darkMode) },
-                    supportingContent = {
-                        Text(if (isDarkTheme) "Dark appearance is active" else "Light appearance is active")
-                    },
-                    leadingContent = {
-                        Icon(
-                            if (isDarkTheme) Icons.Default.DarkMode else Icons.Default.LightMode,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    trailingContent = {
-                        Switch(checked = isDarkTheme, onCheckedChange = { onThemeToggle() })
-                    },
-                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
-                )
-                HorizontalDivider()
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "Accessibility & language",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Icon(
-                        Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        item {
-            AccessibilitySettingsCard(modifier = Modifier.padding(horizontal = 16.dp))
-        }
-
-        item {
-            val strings = LocalAppStrings.current
-            OutlinedButton(
-                onClick = { showSignOutDialog = true },
+            FilledTonalButton(
+                onClick = onOpenSettings,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error
-                )
+                    .padding(horizontal = 16.dp)
             ) {
-                Icon(Icons.Default.Logout, null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Settings, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(strings.signOut)
+                Text(strings.settings)
             }
         }
     }
@@ -303,66 +191,6 @@ fun TeacherProfileScreen(
         )
     }
 
-    if (showSignOutDialog) {
-        AlertDialog(
-            onDismissRequest = { showSignOutDialog = false },
-            icon = { Icon(Icons.Default.Logout, contentDescription = null) },
-            title = { Text("Sign out?") },
-            text = { Text("You will need to sign in again to access your teacher workspace.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showSignOutDialog = false
-                        onSignOut()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error
-                    )
-                ) {
-                    Text("Sign out")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSignOutDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-}
-
-@Composable
-private fun ProfileStatCard(
-    modifier: Modifier = Modifier,
-    icon: ImageVector,
-    value: String,
-    label: String
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        tonalElevation = 1.dp
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Text(
-                value,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
 }
 
 @Composable
@@ -431,26 +259,6 @@ private fun ProfileRow(icon: ImageVector, label: String, value: String) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-        }
-    }
-}
-
-@Composable
-private fun ProfileDetailChip(label: String, value: String) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                label.uppercase(Locale.getDefault()),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(value, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
